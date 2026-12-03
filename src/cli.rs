@@ -1,0 +1,33 @@
+use std::path::PathBuf;
+
+#[derive(Debug, clap::Parser)]
+#[command(name = "jpak", version, about = "A simple project manager for any language")]
+pub struct Cli {
+	#[command(subcommand)]
+	pub command: Command,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum Command {
+	Init {
+		loc: PathBuf,
+		#[arg(long, short = 'l', alias = "language", value_name = "LANG")]
+		lang: Option<String>,
+	},
+	Add {
+		name: String,
+	},
+	Rm {
+		name: String,
+	},
+	Build {
+
+	},
+	Run {
+		#[arg(last = true, allow_hyphen_values = true)]
+		args: Vec<String>,
+	},
+	Pak {
+
+	}
+}
