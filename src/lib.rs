@@ -1,7 +1,7 @@
-pub mod commands;
 pub mod cli;
-pub mod lang;
+pub mod commands;
 pub mod config;
+pub mod lang;
 pub mod project;
 
 use clap::Parser;
@@ -15,8 +15,8 @@ pub fn run() -> anyhow::Result<()> {
 		Command::Init { loc, lang } => commands::init::run(&loc, lang),
 		Command::Add { name } => commands::add::run(&name),
 		Command::Rm { name } => commands::rm::run(&name),
-		Command::Build {  } => commands::build::run(),
+		Command::Build {} => commands::build::run(),
 		Command::Run { args } => commands::run::run(&args),
-		Command::Pak {  } => commands::pak::run(),
+		Command::Pak {} => commands::pak::run(),
 	}
 }

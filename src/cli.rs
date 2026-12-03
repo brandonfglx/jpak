@@ -1,7 +1,11 @@
 use std::path::PathBuf;
 
 #[derive(Debug, clap::Parser)]
-#[command(name = "jpak", version, about = "A simple project manager for any language")]
+#[command(
+	name = "jpak",
+	version,
+	about = "A simple project manager for any language"
+)]
 pub struct Cli {
 	#[command(subcommand)]
 	pub command: Command,
@@ -20,14 +24,10 @@ pub enum Command {
 	Rm {
 		name: String,
 	},
-	Build {
-
-	},
+	Build {},
 	Run {
 		#[arg(last = true, allow_hyphen_values = true)]
 		args: Vec<String>,
 	},
-	Pak {
-
-	}
+	Pak {},
 }

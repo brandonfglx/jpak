@@ -56,7 +56,8 @@ impl Project {
 }
 
 fn find_root(start: &Path) -> Result<PathBuf> {
-	let mut current = std::path::absolute(start).with_context(|| format!("find_root: failed to resolve: {}", start.display()))?;
+	let mut current = std::path::absolute(start)
+		.with_context(|| format!("find_root: failed to resolve: {}", start.display()))?;
 
 	if current.is_file() {
 		current.pop();
@@ -68,7 +69,10 @@ fn find_root(start: &Path) -> Result<PathBuf> {
 		}
 
 		if !current.pop() {
-			bail!("find_root: not inside a jpak project (no {} found)", PROJECT_CONFIG);
+			bail!(
+				"find_root: not inside a jpak project (no {} found)",
+				PROJECT_CONFIG
+			);
 		}
 	}
 }

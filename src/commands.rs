@@ -1,6 +1,6 @@
-pub mod init;
 pub mod add;
-pub mod rm;
 pub mod build;
-pub mod run;
+pub mod init;
 pub mod pak;
+pub mod rm;
+pub mod run;
