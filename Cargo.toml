@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
+regex = "1.13.2"
 serde = { version = "1.0.229", features = ["derive"] }
 serde-inline-default = "1.0.3"
 toml = "1.2.3"
