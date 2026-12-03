@@ -1,5 +1,5 @@
-use std::{collections::BTreeMap, fs};
 use std::path::Path;
+use std::{collections::BTreeMap, fs};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,7 @@ pub struct Config {
 	#[serde(default)]
 	pub deps: BTreeMap<String, String>,
 	#[serde(default)]
-	pub repos: BTreeMap<String, String>
+	pub repos: BTreeMap<String, String>,
 }
 
 #[serde_inline_default]
@@ -48,7 +48,8 @@ pub struct LangConfig {
 
 impl Config {
 	pub fn load(path: &Path) -> Result<Self> {
-		let text = fs::read_to_string(path).with_context(|| format!("load: failed to read: {}", path.display()))?;
+		let text = fs::read_to_string(path)
+			.with_context(|| format!("load: failed to read: {}", path.display()))?;
 
 		Self::parse(&text).with_context(|| format!("load: failed to parse: {}", path.display()))
 	}

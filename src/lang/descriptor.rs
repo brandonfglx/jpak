@@ -33,6 +33,7 @@ pub struct DescriptorDefaults {
 	pub build: Option<String>,
 	pub provider: Option<String>,
 	pub release: Option<String>,
+	pub output: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

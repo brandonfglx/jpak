@@ -1,0 +1,217 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+use walkdir::WalkDir;
+
+use crate::project::Project;
+
+pub fn sources(project: &Project) -> Result<Vec<PathBuf>> {
+	let exts = &project.config().lang.exts;
+	let src = project.src();
+
+	if exts.is_empty() || !src.is_dir() {
+		return Ok(Vec::new());
+	}
+
+	let mut sources = Vec::new();
+
+	for entry in WalkDir::new(&src)
+		.into_iter()
+		.filter_map(|entry| entry.ok())
+	{
+		if !entry.file_type().is_file() {
+			continue;
+		}
+
+		let path = entry.path();
+		let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+			continue;
+		};
+
+		if exts.iter().any(|wanted| wanted == ext) {
+			sources.push(path.to_path_buf());
+		}
+	}
+
+	sources.sort();
+	Ok(sources)
+}
+
+pub fn write_sources(project: &Project, sources: &[PathBuf]) -> Result<PathBuf> {
+	let build = project.build();
+
+	fs::create_dir_all(&build)
+		.with_context(|| format!("write_sources: failed to create: {}", build.display()))?;
+
+	let path = build.join("sources.txt");
+	let mut text = String::new();
+
+	for source in sources {
+		text.push_str(&argfile_line(&relative_path(project, source)));
+		text.push('\n');
+	}
+
+	fs::write(&path, text)
+		.with_context(|| format!("write_sources: failed to write: {}", path.display()))?;
+
+	Ok(path)
+}
+
+pub fn output_dir(project: &Project) -> Result<PathBuf> {
+	let raw = project
+		.config()
+		.lang
+		.vals
+		.get("output")
+		.and_then(|val| val.as_str())
+		.unwrap_or("{build}");
+
+	let expanded = expand_str(raw, &base_variables(project))?;
+	let path = PathBuf::from(expanded);
+
+	Ok(if path.is_absolute() {
+		path
+	} else {
+		project.root().join(path)
+	})
+}
+
+pub fn variables(
+	project: &Project,
+	sources: &Path,
+	output: &Path,
+) -> Result<BTreeMap<String, String>> {
+	let lang = &project.config().lang;
+	let mut vars = BTreeMap::new();
+
+	for (key, val) in &lang.vals {
+		if let Some(val) = scalar_to_string(val) {
+			vars.insert(key.clone(), val);
+		}
+	}
+
+	vars.extend(base_variables(project));
+
+	if let Some(main) = &lang.main {
+		vars.insert("main".to_string(), main.clone());
+	}
+
+	vars.insert("output".to_string(), output.display().to_string());
+	vars.insert("sources".to_string(), sources.display().to_string());
+
+	let cp = String::new();
+	let sep = if cfg!(windows) { ";" } else { ":" };
+	let run_cp = if cp.is_empty() {
+		output.display().to_string()
+	} else {
+		format!("{}{sep}{cp}", output.display())
+	};
+
+	vars.insert("cp".to_string(), cp);
+	vars.insert("run_cp".to_string(), run_cp);
+
+	Ok(vars)
+}
+
+pub fn expand_argv(
+	project: &Project,
+	template: &[String],
+	vars: &BTreeMap<String, String>,
+	sources: &[PathBuf],
+) -> Result<Vec<String>> {
+	let mut argv = Vec::new();
+
+	for arg in template {
+		if arg == "{sources}" {
+			argv.extend(sources.iter().map(|source| relative_path(project, source)));
+			continue;
+		}
+
+		argv.push(expand_str(arg, vars)?);
+	}
+
+	Ok(argv)
+}
+
+pub fn expand_str(template: &str, vars: &BTreeMap<String, String>) -> Result<String> {
+	let mut output = String::new();
+	let mut rest = template;
+
+	while let Some(start) = rest.find('{') {
+		output.push_str(&rest[..start]);
+
+		let after = &rest[start + 1..];
+		let Some(end) = after.find('}') else {
+			bail!("expand_str: unexpected character: {}", template);
+		};
+
+		let key = &after[..end];
+		let Some(val) = vars.get(key) else {
+			bail!("expand_str: unexpected variable: {} ({})", key, template);
+		};
+
+		output.push_str(val);
+		rest = &after[end + 1..];
+	}
+
+	output.push_str(rest);
+	Ok(output)
+}
+
+pub fn execute(project: &Project, argv: &[String]) -> Result<()> {
+	let Some((program, args)) = argv.split_first() else {
+		bail!("execute: empty command");
+	};
+
+	let status = Command::new(program.as_str())
+		.args(args.iter().map(String::as_str))
+		.current_dir(project.root())
+		.status()
+		.with_context(|| format!("execute: failed to run: {}", program))?;
+
+	if !status.success() {
+		bail!("execute: command failed: {} ({})", argv.join(" "), status);
+	}
+
+	Ok(())
+}
+
+fn base_variables(project: &Project) -> BTreeMap<String, String> {
+	let mut vars = BTreeMap::new();
+
+	vars.insert("root".to_string(), project.root().display().to_string());
+	vars.insert("src".to_string(), project.src().display().to_string());
+	vars.insert("tests".to_string(), project.tests().display().to_string());
+	vars.insert("build".to_string(), project.build().display().to_string());
+
+	vars
+}
+
+fn relative_path(project: &Project, path: &Path) -> String {
+	path.strip_prefix(project.root())
+		.unwrap_or(path)
+		.to_string_lossy()
+		.into_owned()
+}
+
+fn argfile_line(path: &str) -> String {
+	if path.chars().any(char::is_whitespace) || path.contains('"') || path.contains('#') {
+		format!("\"{}\"", path.replace('\\', "\\\\").replace('"', "\\\""))
+	} else {
+		path.to_string()
+	}
+}
+
+fn scalar_to_string(val: &toml::Value) -> Option<String> {
+	match val {
+		toml::Value::String(val) => Some(val.clone()),
+		toml::Value::Integer(val) => Some(val.to_string()),
+		toml::Value::Float(val) => Some(val.to_string()),
+		toml::Value::Boolean(val) => Some(val.to_string()),
+		toml::Value::Datetime(val) => Some(val.to_string()),
+		_ => None,
+	}
+}

@@ -1,0 +1,154 @@
+pub mod render;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+
+use crate::lang::descriptor::LanguageDescriptor;
+use crate::lang::detect::{self, Detection};
+use crate::{lang::descriptor, project::PROJECT_CONFIG};
+
+pub fn run(loc: &Path, lang: Option<String>) -> Result<()> {
+	let root = std::path::absolute(loc)
+		.with_context(|| format!("init: failed to resolve: {}", loc.display()))?;
+
+	if root.is_file() {
+		bail!("init: target is a file: {}", root.display());
+	}
+
+	let config = root.join(PROJECT_CONFIG);
+
+	if config.exists() {
+		bail!("init: already exists: {}", config.exists());
+	}
+
+	let name = project_name(&root)
+		.with_context(|| format!("init: invalid project name: {}", root.display()))?;
+
+	let desc = match lang.as_deref() {
+		Some(lang) => descriptor::find(lang)?,
+		None => None,
+	};
+
+	fs::create_dir_all(&root)
+		.with_context(|| format!("init: failed to create: {}", root.display()))?;
+	fs::create_dir_all(root.join("src"))
+		.with_context(|| format!("init: failed to create: {}", root.join("src").display()))?;
+	fs::create_dir_all(root.join("tests"))
+		.with_context(|| format!("init: failed to create: {}", root.join("tests").display()))?;
+
+	let detects = match &desc {
+		Some(desc) => detect::detect_all(desc)?,
+		None => Vec::new(),
+	};
+
+	let contents = match &desc {
+		Some(desc) => render::descriptor_config(&name, render::DEFAULT_VERSION, desc, &detects)?,
+		None => render::empty_config(
+			&name,
+			render::DEFAULT_VERSION,
+			lang.as_deref().unwrap_or("custom"),
+		)?,
+	};
+
+	let gitignore_checked = render::ensure_gitignore(&root)?;
+
+	let written = match &desc {
+		Some(desc) => render::write_templates(&root, desc)?,
+		None => render::WriteReport::default(),
+	};
+
+	render::write_config(&root, &contents)?;
+
+	print_summary(
+		&root,
+		&name,
+		lang.as_deref(),
+		desc.as_ref(),
+		&detects,
+		&written,
+		gitignore_checked,
+	);
+
+	Ok(())
+}
+
+fn project_name(root: &Path) -> Option<String> {
+	root.file_name()
+		.and_then(|name| name.to_str())
+		.filter(|name| !name.is_empty())
+		.map(|name| name.to_string())
+}
+
+fn print_summary(
+	root: &Path,
+	name: &str,
+	lang: Option<&str>,
+	desc: Option<&LanguageDescriptor>,
+	detects: &[Detection],
+	written: &render::WriteReport,
+	gitignore_created: bool,
+) {
+	println!("Created project '{name}' at {}", root.display());
+	println!("\t{}", relative(root, &root.join(PROJECT_CONFIG)).display());
+
+	if gitignore_created {
+		println!("\t{}", relative(root, &root.join(".gitignore")).display());
+	} else {
+		println!("\t.gitignore (unchanged)");
+	}
+
+	for path in &written.created {
+		println!("\t{}", relative(root, path).display());
+	}
+
+	for path in &written.skipped {
+		println!("\t{} (skipped)", relative(root, path).display());
+	}
+
+	match desc {
+		Some(desc) => {
+			println!("Detected {} toolchain:", desc.display_name);
+
+			if detects.is_empty() {
+				println!("\t(none)");
+			}
+
+			for detect in detects {
+				match &detect.version {
+					Some(ver) => println!("\t{:<10} {:<28} {}", detect.key, detect.invoc, ver),
+					None => println!("\t{:<10} {}", detect.key, detect.invoc),
+				}
+
+				if detect.path.is_none() {
+					println!(
+						"\t\tWARNING: '{}' was not found - set in project.toml",
+						detect.key
+					);
+				}
+			}
+		}
+		None => {
+			match lang {
+				Some(lang) => {
+					println!(
+						"\nNo language defined for '{}' - creating a generic project instead...",
+						lang
+					);
+				}
+				None => println!("\nNo language selected - creating a generic project instead..."),
+			}
+
+			println!("Edit language configurations in project.toml to describe your toolchain.");
+		}
+	}
+
+	println!("\nNext:");
+	println!("\tcd {}", root.display());
+	println!("\tjpak run");
+}
+
+fn relative(root: &Path, path: &Path) -> PathBuf {
+	path.strip_prefix(root).unwrap_or(path).to_path_buf()
+}

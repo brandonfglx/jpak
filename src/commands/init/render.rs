@@ -1,0 +1,176 @@
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use toml_edit::{Array, DocumentMut, Item, Table, value};
+
+use crate::lang::descriptor::LanguageDescriptor;
+use crate::lang::detect::Detection;
+use crate::project::PROJECT_CONFIG;
+
+pub const DEFAULT_VERSION: &str = "0.0.1";
+
+#[derive(Debug, Default)]
+pub struct WriteReport {
+	pub created: Vec<PathBuf>,
+	pub skipped: Vec<PathBuf>,
+}
+
+pub fn empty_config(name: &str, version: &str, lang: &str) -> Result<String> {
+	let mut doc: DocumentMut = crate::lang::EMPTY_TEMPLATE
+		.parse()
+		.context("empty_config: failed to parse")?;
+
+	doc["project"]["name"] = value(name);
+	doc["project"]["version"] = value(version);
+	doc["project"]["lang"] = value(lang);
+
+	Ok(doc.to_string())
+}
+
+pub fn descriptor_config(
+	name: &str,
+	version: &str,
+	desc: &LanguageDescriptor,
+	detections: &[Detection],
+) -> Result<String> {
+	let mut doc = DocumentMut::new();
+
+	let mut project = Table::new();
+	project["name"] = value(name);
+	project["version"] = value(version);
+	project["lang"] = value(desc.id.as_str());
+	doc["project"] = Item::Table(project);
+
+	let mut paths = Table::new();
+	paths["src"] = value(desc.defaults.src.as_deref().unwrap_or("src"));
+	paths["tests"] = value(desc.defaults.tests.as_deref().unwrap_or("tests"));
+	paths["build"] = value(desc.defaults.build.as_deref().unwrap_or("build"));
+	doc["paths"] = Item::Table(paths);
+
+	let mut lang = Table::new();
+	if let Some(main) = &desc.defaults.main {
+		lang["main"] = value(main.as_str());
+	}
+
+	if !desc.exts.is_empty() {
+		lang["exts"] = value(string_array(&desc.exts));
+	}
+
+	if let Some(provider) = &desc.defaults.provider {
+		lang["provider"] = value(provider.as_str());
+	}
+
+	if let Some(release) = &desc.defaults.release {
+		lang["release"] = value(release.as_str());
+	}
+
+	if let Some(output) = &desc.defaults.output {
+		lang["output"] = value(output.as_str());
+	}
+
+	for detection in detections {
+		lang[detection.key.as_str()] = value(detection.invoc.as_str());
+
+		if let (Some(key), Some(version)) = (&detection.version_key, &detection.version) {
+			lang[key.as_str()] = value(version.as_str());
+		}
+	}
+
+	if let Some(build) = desc.cmds.get("build") {
+		lang["build"] = value(string_array(build));
+	}
+
+	if let Some(run) = desc.cmds.get("run") {
+		lang["run"] = value(string_array(run));
+	}
+
+	doc["lang"] = Item::Table(lang);
+
+	if !desc.repos.is_empty() {
+		let mut repos = Table::new();
+
+		for (name, url) in &desc.repos {
+			repos[name.as_str()] = value(url.as_str());
+		}
+
+		doc["repos"] = Item::Table(repos);
+	}
+
+	if desc.defaults.provider.is_some() {
+		doc["deps"] = Item::Table(Table::new());
+	}
+
+	Ok(doc.to_string())
+}
+
+pub fn write_templates(root: &Path, desc: &LanguageDescriptor) -> Result<WriteReport> {
+	let mut report = WriteReport::default();
+
+	for template in &desc.files {
+		let rel = Path::new(&template.path);
+
+		if rel.as_os_str().is_empty()
+			|| rel.is_absolute()
+			|| rel
+				.components()
+				.any(|comp| !matches!(comp, Component::Normal(_)))
+		{
+			bail!("write_templates: unsafe template path: {}", template.path);
+		}
+
+		let path = root.join(rel);
+		if path.exists() {
+			report.skipped.push(path);
+			continue;
+		}
+
+		if let Some(parent) = path.parent() {
+			fs::create_dir_all(parent)
+				.with_context(|| format!("failed to create: {}", parent.display()))?;
+		}
+
+		fs::write(&path, &template.contents)
+			.with_context(|| format!("failed to write: {}", path.display()))?;
+
+		report.created.push(path);
+	}
+
+	Ok(report)
+}
+
+pub fn ensure_gitignore(root: &Path) -> Result<bool> {
+	let path = root.join(".gitignore");
+
+	if path.exists() {
+		return Ok(false);
+	}
+
+	fs::write(&path, "/build/\n")
+		.with_context(|| format!("failed to write: {}", path.display()))?;
+
+	Ok(true)
+}
+
+// Writes to a .tmp copy before moving into project.toml
+pub fn write_config(root: &Path, contents: &str) -> Result<PathBuf> {
+	let path = root.join(PROJECT_CONFIG);
+	let temp = root.join(".jpak-project.toml.tmp");
+
+	fs::write(&temp, contents).with_context(|| format!("failed to write: {}", temp.display()))?;
+
+	fs::rename(&temp, &path)
+		.with_context(|| format!("failed to rename: {} -> {}", temp.display(), path.display()))?;
+
+	Ok(path)
+}
+
+fn string_array(vals: &[String]) -> Array {
+	let mut arr = Array::new();
+
+	for val in vals {
+		arr.push(val.as_str());
+	}
+
+	arr
+}

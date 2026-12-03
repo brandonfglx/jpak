@@ -145,7 +145,10 @@ fn is_exe(path: &Path) -> bool {
 	{
 		use std::os::unix::fs::PermissionsExt;
 
-		return path.metadata().map(|md| md.permissions().mode() & 0o111 != 0).unwrap_or(false)
+		return path
+			.metadata()
+			.map(|md| md.permissions().mode() & 0o111 != 0)
+			.unwrap_or(false);
 	}
 
 	#[cfg(not(unix))]
@@ -170,7 +173,8 @@ fn read_version(path: &Path, tool: &ToolDescriptor) -> Result<Option<String>> {
 		return Ok(None);
 	};
 
-	let regex = Regex::new(pattern).with_context(|| format!("read_version: invalid version regex: {}", pattern))?;
+	let regex = Regex::new(pattern)
+		.with_context(|| format!("read_version: invalid version regex: {}", pattern))?;
 
 	let Some(captures) = regex.captures(&text) else {
 		return Ok(None);
