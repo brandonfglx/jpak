@@ -1,0 +1,13 @@
+[project]
+name = "__JPAK_NAME__"
+version = "__JPAK_VERSION__"
+lang = "__JPAK_LANG__"
+
+[paths]
+src = "src"
+tests = "tests"
+build = "build"
+
+[lang]
+# There is no default language configured!
+# Java example: https://github.com/brandonfglx/jpak/blob/main/assets/languages/java.toml
