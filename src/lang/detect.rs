@@ -17,7 +17,7 @@ pub struct Detection {
 	pub required: bool,
 }
 
-struct Candidate {
+pub struct Candidate {
 	path: PathBuf,
 	invoc: String,
 }
