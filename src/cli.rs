@@ -17,6 +17,8 @@ pub enum Command {
 		loc: PathBuf,
 		#[arg(long, short = 'l', alias = "language", value_name = "LANG")]
 		lang: Option<String>,
+		#[arg(long)]
+		force: bool,
 	},
 	Add {
 		name: String,

@@ -3,6 +3,7 @@ pub mod commands;
 pub mod config;
 pub mod lang;
 pub mod project;
+pub mod deps;
 
 use clap::Parser;
 
@@ -12,7 +13,7 @@ pub fn run() -> anyhow::Result<()> {
 	let cli = Cli::parse();
 
 	match cli.command {
-		Command::Init { loc, lang } => commands::init::run(&loc, lang),
+		Command::Init { loc, lang, force } => commands::init::run(&loc, lang, force),
 		Command::Add { name } => commands::add::run(&name),
 		Command::Rm { name } => commands::rm::run(&name),
 		Command::Build {} => commands::build::run(),

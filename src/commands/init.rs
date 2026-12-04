@@ -9,7 +9,7 @@ use crate::lang::descriptor::LanguageDescriptor;
 use crate::lang::detect::{self, Detection};
 use crate::{lang::descriptor, project::PROJECT_CONFIG};
 
-pub fn run(loc: &Path, lang: Option<String>) -> Result<()> {
+pub fn run(loc: &Path, lang: Option<String>, force: bool) -> Result<()> {
 	let root = std::path::absolute(loc)
 		.with_context(|| format!("init: failed to resolve: {}", loc.display()))?;
 
@@ -19,8 +19,8 @@ pub fn run(loc: &Path, lang: Option<String>) -> Result<()> {
 
 	let config = root.join(PROJECT_CONFIG);
 
-	if config.exists() {
-		bail!("init: already exists: {}", config.exists());
+	if config.exists() && !force {
+		bail!("init: already exists: {}", config.display());
 	}
 
 	let name = project_name(&root)
