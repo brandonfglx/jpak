@@ -77,7 +77,7 @@ pub fn embedded() -> Result<Vec<LanguageDescriptor>> {
 
 pub fn find(id: &str) -> Result<Option<LanguageDescriptor>> {
 	for desc in embedded()? {
-		if desc.id == id || desc.aliases.iter().any(|alias| alias == id) {
+		if desc.id.to_lowercase() == id.to_lowercase() || desc.aliases.iter().any(|alias| alias.to_lowercase() == id.to_lowercase()) {
 			return Ok(Some(desc));
 		}
 	}
