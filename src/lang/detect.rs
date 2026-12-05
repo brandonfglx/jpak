@@ -145,10 +145,9 @@ fn is_exe(path: &Path) -> bool {
 	{
 		use std::os::unix::fs::PermissionsExt;
 
-		return path
-			.metadata()
+		path.metadata()
 			.map(|md| md.permissions().mode() & 0o111 != 0)
-			.unwrap_or(false);
+			.unwrap_or(false)
 	}
 
 	#[cfg(not(unix))]

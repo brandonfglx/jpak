@@ -81,8 +81,9 @@ pub fn output_dir(project: &Project) -> Result<PathBuf> {
 
 pub fn variables(
 	project: &Project,
-	sources: &Path,
+	sources_file: &Path,
 	output: &Path,
+	classpath: &str,
 ) -> Result<BTreeMap<String, String>> {
 	let lang = &project.config().lang;
 	let mut vars = BTreeMap::new();
@@ -100,18 +101,21 @@ pub fn variables(
 	}
 
 	vars.insert("output".to_string(), output.display().to_string());
-	vars.insert("sources".to_string(), sources.display().to_string());
+	vars.insert("sources".to_string(), sources_file.display().to_string());
+	vars.insert(
+		"sources_file".to_string(),
+		sources_file.display().to_string(),
+	);
 
-	let cp = String::new();
 	let sep = if cfg!(windows) { ";" } else { ":" };
-	let run_cp = if cp.is_empty() {
+	let run_cp = if classpath.is_empty() {
 		output.display().to_string()
 	} else {
-		format!("{}{sep}{cp}", output.display())
+		format!("{}{sep}{classpath}", output.display())
 	};
 
-	vars.insert("cp".to_string(), cp);
-	vars.insert("run_cp".to_string(), run_cp);
+	vars.insert("classpath".to_string(), classpath.to_string());
+	vars.insert("run_classpath".to_string(), run_cp);
 
 	Ok(vars)
 }
