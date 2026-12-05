@@ -12,12 +12,10 @@ pub fn run(args: &[String]) -> Result<()> {
 		bail!("run: lang is not configured in {}", PROJECT_CONFIG);
 	};
 
-	build::build(&project)?;
-
+	let built = build::build(&project)?;
 	let sources = command::sources(&project)?;
 	let sources_file = command::write_sources(&project, &sources)?;
-	let output = command::output_dir(&project)?;
-	let vars = command::variables(&project, &sources_file, &output)?;
+	let vars = command::variables(&project, &sources_file, &built.dir, &built.classpath)?;
 
 	let mut argv = command::expand_argv(&project, template, &vars, &sources)?;
 	argv.extend(args.iter().cloned());
