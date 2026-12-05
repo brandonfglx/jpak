@@ -146,8 +146,7 @@ pub fn ensure_gitignore(root: &Path) -> Result<bool> {
 		return Ok(false);
 	}
 
-	fs::write(&path, "/build\n")
-		.with_context(|| format!("failed to write: {}", path.display()))?;
+	fs::write(&path, "/build\n").with_context(|| format!("failed to write: {}", path.display()))?;
 
 	Ok(true)
 }
