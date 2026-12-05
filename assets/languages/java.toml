@@ -2,6 +2,7 @@ id = "java"
 display-name = "Java"
 aliases = ["jdk"]
 exts = ["java"]
+ide = "eclipse"
 
 [defaults]
 main = "Main"
