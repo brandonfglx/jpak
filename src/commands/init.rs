@@ -117,7 +117,7 @@ fn print_summary(
 
 			for detect in detects {
 				match &detect.version {
-					Some(ver) => println!("\t{:<10} {:<28} {}", detect.key, detect.invoc, ver),
+					Some(ver) => println!("\t{:<10} {:<28} ({})", detect.key, detect.invoc, ver),
 					None => println!("\t{:<10} {}", detect.key, detect.invoc),
 				}
 
