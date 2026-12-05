@@ -19,15 +19,15 @@ impl Cache {
 			return Ok(Self::at(root));
 		}
 
-		let root = dirs::cache_dir().context("new: cannot find cache directory - set $JPAK_CACHE")?.join("jpak");
+		let root = dirs::cache_dir()
+			.context("new: cannot find cache directory - set $JPAK_CACHE")?
+			.join("jpak");
 
 		Ok(Self::at(root))
 	}
 
 	pub fn at(root: impl Into<PathBuf>) -> Self {
-		Self {
-			root: root.into()
-		}
+		Self { root: root.into() }
 	}
 
 	pub fn root(&self) -> &Path {
@@ -35,7 +35,11 @@ impl Cache {
 	}
 
 	pub fn artifact_path(&self, coord: &Coordinate, ext: &str) -> Result<PathBuf> {
-		Ok(self.root.join("maven2").join(coord.relative_dir()?).join(coord.file_name(ext)?))
+		Ok(self
+			.root
+			.join("maven2")
+			.join(coord.relative_dir()?)
+			.join(coord.file_name(ext)?))
 	}
 
 	pub fn ensure(&self, coord: &Coordinate, ext: &str, repo: &str) -> Result<PathBuf> {
@@ -59,19 +63,23 @@ impl Cache {
 		}
 
 		if let Some(parent) = path.parent() {
-			fs::create_dir_all(parent).with_context(|| format!("ensure: failed to create: {}", parent.display()))?;
+			fs::create_dir_all(parent)
+				.with_context(|| format!("ensure: failed to create: {}", parent.display()))?;
 		}
 
 		let temp = path.with_extension(format!("{ext}.temp-{}", std::process::id()));
 
-		fs::write(&temp, bytes).with_context(|| format!("ensure: failed to write: {}", temp.display()))?;
-		fs::rename(&temp, &path).with_context(|| format!("ensure: failed to move: {}", path.display()))?;
+		fs::write(&temp, bytes)
+			.with_context(|| format!("ensure: failed to write: {}", temp.display()))?;
+		fs::rename(&temp, &path)
+			.with_context(|| format!("ensure: failed to move: {}", path.display()))?;
 
 		Ok(path)
 	}
 
 	pub fn sha256(path: &Path) -> Result<String> {
-		let bytes = fs::read(path).with_context(|| format!("sha256: failed to read: {}", path.display()))?;
+		let bytes = fs::read(path)
+			.with_context(|| format!("sha256: failed to read: {}", path.display()))?;
 		Ok(hex::encode(Sha256::digest(&bytes)))
 	}
 
@@ -82,7 +90,9 @@ impl Cache {
 }
 
 fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
-	let mut resp = ureq::get(url).call().with_context(|| format!("fetch_bytes: failed to fetch: {}", url))?;
+	let mut resp = ureq::get(url)
+		.call()
+		.with_context(|| format!("fetch_bytes: failed to fetch: {}", url))?;
 
 	Ok(resp.body_mut().read_to_vec()?)
 }
@@ -93,11 +103,14 @@ fn fetch_optional_text(url: &str) -> Result<Option<String>> {
 			let mut reader = response.into_body().into_reader();
 			let mut text = String::new();
 
-			reader.read_to_string(&mut text).with_context(|| format!("fetch_optional_text: failed to read response: {}", url))?;
+			reader.read_to_string(&mut text).with_context(|| {
+				format!("fetch_optional_text: failed to read response: {}", url)
+			})?;
 
 			Ok(Some(text))
 		}
 		Err(ureq::Error::StatusCode(404)) => Ok(None),
-		Err(error) => Err::<Option<String>, _>(error).with_context(|| format!("fetch_optional_text: failed to fetch: {}", url))
+		Err(error) => Err::<Option<String>, _>(error)
+			.with_context(|| format!("fetch_optional_text: failed to fetch: {}", url)),
 	}
 }

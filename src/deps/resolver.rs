@@ -1,0 +1,631 @@
+use std::collections::{BTreeMap, VecDeque};
+use std::fs;
+use std::path::PathBuf;
+
+use anyhow::{Context, Result, bail};
+
+use crate::deps::cache::Cache;
+use crate::deps::coordinate::Coordinate;
+use crate::deps::lockfile::{LockedPackage, Lockfile, VERSION_DEFAULT};
+use crate::deps::maven::metadata;
+use crate::deps::maven::pom::{Dependency, Exclusion, Pom, interpolate, resolve_properties};
+use crate::project::Project;
+
+#[derive(Debug, Clone)]
+struct Repository {
+	name: String,
+	url: String,
+}
+
+#[derive(Debug, Clone)]
+struct EffectivePom {
+	group_id: String,
+	version: String,
+	pkg: String,
+	properties: BTreeMap<String, String>,
+	dep_management: BTreeMap<String, ManagedDependency>,
+	deps: Vec<Dependency>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ManagedDependency {
+	version: Option<String>,
+	scope: Option<String>,
+	dep_type: Option<String>,
+	classifier: Option<String>,
+	exclusions: Vec<Exclusion>,
+}
+
+#[derive(Debug, Clone)]
+struct Request {
+	coord: Coordinate,
+	exclusions: Vec<Exclusion>,
+}
+
+#[derive(Debug, Clone)]
+struct Selected {
+	coord: Coordinate,
+	effective: EffectivePom,
+	deps: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Resolution {
+	pub lockfile: Lockfile,
+	pub artifacts: Vec<PathBuf>,
+}
+
+impl Resolution {
+	pub fn classpath(&self) -> String {
+		let sep = if cfg!(windows) { ";" } else { ":" };
+
+		self.artifacts
+			.iter()
+			.map(|path| path.display().to_string())
+			.collect::<Vec<_>>()
+			.join(sep)
+	}
+}
+
+pub struct Resolver {
+	cache: Cache,
+	repos: Vec<Repository>,
+	poms: BTreeMap<String, Pom>,
+	effective: BTreeMap<String, EffectivePom>,
+	metadata: BTreeMap<String, String>,
+}
+
+impl Resolver {
+	pub fn new(project: &Project) -> Result<Self> {
+		let cache = Cache::new()?;
+		let mut repos = Vec::new();
+
+		for (name, url) in &project.config().repos {
+			repos.push(Repository {
+				name: name.clone(),
+				url: url.clone(),
+			});
+		}
+
+		if repos.is_empty() {
+			repos.push(Repository {
+				name: "central".to_string(),
+				url: "https://repo1.maven.org/maven2".to_string(),
+			});
+		}
+
+		Ok(Self {
+			cache,
+			repos,
+			poms: BTreeMap::new(),
+			effective: BTreeMap::new(),
+			metadata: BTreeMap::new(),
+		})
+	}
+
+	pub fn latest(&mut self, coord: &Coordinate) -> Result<String> {
+		let key = coord.key();
+
+		if let Some(ver) = self.metadata.get(&key) {
+			return Ok(ver.clone());
+		}
+
+		let rel = format!(
+			"{}/{}/maven-metadata.xml",
+			coord.group.replace('.', "/"),
+			coord.artifact
+		);
+		let repos = self.repos.clone();
+		let mut errors = Vec::new();
+
+		for repo in &repos {
+			let url = format!("{}/{}", repo.url.trim_end_matches('/'), rel);
+
+			match Cache::fetch_text(&url) {
+				Ok(xml) => match metadata::latest(&xml) {
+					Ok(ver) => {
+						self.metadata.insert(key.clone(), ver.clone());
+						return Ok(ver);
+					}
+					Err(error) => errors.push(format!("{}: {error:#}", repo.name)),
+				},
+				Err(error) => errors.push(format!("{}: {error:#}", repo.name)),
+			}
+		}
+
+		bail!(
+			"latest: failed to fetch metadata: {} -> {}",
+			key,
+			errors.join("; ")
+		)
+	}
+
+	pub fn resolve(&mut self, direct: &BTreeMap<String, String>) -> Result<Resolution> {
+		let mut queue = VecDeque::new();
+
+		for (key, ver) in direct {
+			let coord = Coordinate::parse(&format!("{}:{}", key, ver))?;
+			queue.push_back(Request {
+				coord,
+				exclusions: Vec::new(),
+			});
+		}
+
+		let mut selected: BTreeMap<String, Selected> = BTreeMap::new();
+
+		while let Some(request) = queue.pop_front() {
+			if is_excluded(&request.coord, &request.exclusions) {
+				continue;
+			}
+
+			let key = request.coord.key();
+
+			if selected.contains_key(&key) {
+				continue;
+			}
+
+			let coord = match &request.coord.version {
+				Some(_) => request.coord.clone(),
+				None => request.coord.with_version(self.latest(&request.coord)?),
+			};
+
+			let eff = self.effective(&coord)?;
+			let mut deps = Vec::new();
+
+			for dep in &eff.deps {
+				if dep.optional {
+					continue;
+				}
+
+				let scope = dep.scope.as_deref().unwrap_or("compile");
+
+				if !matches!(scope, "compile" | "runtime") {
+					continue;
+				}
+
+				if dep.dep_type.as_deref() == Some("pom") {
+					continue;
+				}
+
+				if dep.classifier.is_some() {
+					bail!(
+						"resolve: classifier dependencies are not supported: {} -> {}",
+						dep.key(),
+						coord
+					);
+				}
+
+				if dep.group_id.contains("${") || dep.artifact_id.contains("${") {
+					bail!(
+						"resolve: unresolved dependency: {} -> {}:{}",
+						coord,
+						dep.group_id,
+						dep.artifact_id
+					);
+				}
+
+				let Some(version) = &dep.version else {
+					bail!("resolve: missing version: {} -> {}", dep.key(), coord);
+				};
+
+				let dep_coord = Coordinate {
+					group: dep.group_id.clone(),
+					artifact: dep.artifact_id.clone(),
+					version: Some(version.clone()),
+				};
+
+				if is_excluded(&dep_coord, &request.exclusions) {
+					continue;
+				}
+
+				deps.push(dep_coord.key());
+
+				let mut exclusions = request.exclusions.clone();
+				exclusions.extend(dep.exclusions.iter().cloned());
+
+				queue.push_back(Request {
+					coord: dep_coord,
+					exclusions,
+				});
+			}
+
+			selected.insert(
+				key,
+				Selected {
+					coord,
+					effective: eff,
+					deps,
+				},
+			);
+		}
+
+		let mut artifacts = Vec::new();
+		let mut pkgs = Vec::new();
+		let keys: Vec<String> = selected.keys().cloned().collect();
+
+		for key in keys {
+			let selected = selected.get(&key).expect("resolve: selected key");
+			let coord = &selected.coord;
+			let version = coord.require_version()?.to_string();
+			let ext = if selected.effective.pkg == "pom" {
+				"pom"
+			} else {
+				"jar"
+			};
+			let (path, src) = self.ensure(coord, ext)?;
+
+			if ext == "jar" {
+				artifacts.push(path.clone());
+			}
+
+			let checksum = Cache::sha256(&path)?;
+			let mut deps = selected.deps.clone();
+
+			deps.sort();
+			deps.dedup();
+
+			pkgs.push(LockedPackage {
+				name: coord.key(),
+				version,
+				src: Some(src),
+				checksum: Some(checksum),
+				deps,
+			});
+		}
+
+		let mut lockfile = Lockfile {
+			version: VERSION_DEFAULT,
+			pkgs,
+		};
+
+		lockfile.sort();
+
+		Ok(Resolution {
+			lockfile,
+			artifacts,
+		})
+	}
+
+	pub fn restore(&mut self, lockfile: &Lockfile) -> Result<Resolution> {
+		let mut artifacts = Vec::new();
+
+		for pkg in &lockfile.pkgs {
+			let coord = Coordinate::parse(&format!("{}:{}", pkg.name, pkg.version))?;
+			let pom = self.pom(&coord)?;
+			let ext = if pom.pkg.as_deref() == Some("pom") {
+				"pom"
+			} else {
+				"jar"
+			};
+			let path = self.locate(&coord, ext, pkg.src.as_deref())?;
+			let expected = pkg
+				.checksum
+				.as_deref()
+				.context("restore: missing checksum")?;
+			let actual = Cache::sha256(&path)?;
+
+			if !actual.eq_ignore_ascii_case(expected) {
+				bail!("restore: checksum mismatch: {} ({})", coord, path.display());
+			}
+
+			if ext == "jar" {
+				artifacts.push(path);
+			}
+		}
+
+		Ok(Resolution {
+			lockfile: lockfile.clone(),
+			artifacts,
+		})
+	}
+
+	fn locate(&self, coord: &Coordinate, ext: &str, src: Option<&str>) -> Result<PathBuf> {
+		let path = self.cache.artifact_path(coord, ext)?;
+
+		if path.is_file() {
+			return Ok(path);
+		}
+
+		let repos = match src {
+			Some(name) => {
+				let matched: Vec<&Repository> =
+					self.repos.iter().filter(|repo| repo.name == name).collect();
+
+				if matched.is_empty() {
+					self.repos.iter().collect()
+				} else {
+					matched
+				}
+			}
+			None => self.repos.iter().collect(),
+		};
+
+		let mut errors = Vec::new();
+
+		for repo in repos {
+			match self.cache.ensure(coord, ext, &repo.url) {
+				Ok(path) => return Ok(path),
+				Err(error) => errors.push(format!("{}: {error:#}", repo.name)),
+			}
+		}
+
+		bail!("locate: failed to fetch: {} ({})", coord, errors.join("; "))
+	}
+
+	fn effective(&mut self, coord: &Coordinate) -> Result<EffectivePom> {
+		let key = coord.to_string();
+
+		if let Some(eff) = self.effective.get(&key) {
+			return Ok(eff.clone());
+		}
+
+		let mut stack = Vec::new();
+		let eff = self.effective_inner(coord, &mut stack)?;
+
+		self.effective.insert(key, eff.clone());
+
+		Ok(eff)
+	}
+
+	fn effective_inner(
+		&mut self,
+		coord: &Coordinate,
+		stack: &mut Vec<String>,
+	) -> Result<EffectivePom> {
+		let key = coord.to_string();
+
+		if stack.iter().any(|i| i == &key) {
+			bail!(
+				"effective_inner: possible cycle: {} -> {}",
+				stack.join(" -> "),
+				key
+			);
+		}
+
+		stack.push(key);
+
+		let pom = self.pom(coord)?;
+		let parent = match &pom.parent {
+			Some(parent) => {
+				let parent_coord = Coordinate {
+					group: parent.group_id.clone(),
+					artifact: parent.artifact_id.clone(),
+					version: Some(parent.version.clone()),
+				};
+
+				Some(self.effective_inner(&parent_coord, stack)?)
+			}
+			None => None,
+		};
+
+		let group_id = pom
+			.group_id
+			.clone()
+			.or_else(|| parent.as_ref().map(|parent| parent.group_id.clone()))
+			.context("effective_inner: missing groupId")?;
+		let version = pom
+			.version
+			.clone()
+			.or_else(|| parent.as_ref().map(|parent| parent.version.clone()))
+			.context("effective_inner: missing version")?;
+		let pkg = pom.pkg.clone().unwrap_or_else(|| "jar".to_string());
+
+		let mut builtins = BTreeMap::new();
+
+		insert_project(&mut builtins, &group_id, &pom.artifact_id, &version, &pkg);
+
+		if let Some(parent) = &pom.parent {
+			builtins.insert("parent.groupId".to_string(), parent.group_id.clone());
+			builtins.insert("parent.artifactId".to_string(), parent.artifact_id.clone());
+			builtins.insert("parent.version".to_string(), parent.version.clone());
+			builtins.insert(
+				"project.parent.groupId".to_string(),
+				parent.group_id.clone(),
+			);
+			builtins.insert(
+				"project.parent.artifactId".to_string(),
+				parent.artifact_id.clone(),
+			);
+			builtins.insert("project.parent.version".to_string(), parent.version.clone());
+		}
+
+		let props = resolve_properties(
+			&pom.properties,
+			parent.as_ref().map(|parent| &parent.properties),
+			&builtins,
+		);
+
+		let mut managed = parent
+			.as_ref()
+			.map(|parent| parent.dep_management.clone())
+			.unwrap_or_default();
+		let mut imports = Vec::new();
+		let mut direct = Vec::new();
+
+		for dep in &pom.dep_management {
+			let dep = interpolate_dep(dep, &props);
+
+			if dep.scope.as_deref() == Some("import") && dep.dep_type.as_deref() == Some("pom") {
+				imports.push(dep);
+			} else {
+				direct.push(dep);
+			}
+		}
+
+		for dep in imports {
+			let version = dep
+				.version
+				.clone()
+				.context("effective_inner: BOM import is missing version")?;
+			let bom_coord = Coordinate {
+				group: dep.group_id,
+				artifact: dep.artifact_id,
+				version: Some(version),
+			};
+			let bom = self.effective_inner(&bom_coord, stack)?;
+
+			managed.extend(bom.dep_management);
+		}
+
+		for dep in direct {
+			managed.insert(dep.key(), ManagedDependency::from(&dep));
+		}
+
+		let mut deps = parent
+			.as_ref()
+			.map(|parent| parent.deps.clone())
+			.unwrap_or_default();
+
+		for dep in &pom.deps {
+			let mut dep = interpolate_dep(dep, &props);
+
+			if let Some(managed) = managed.get(&dep.key()) {
+				managed.apply(&mut dep);
+			}
+
+			if let Some(existing) = deps.iter_mut().find(|existing| existing.key() == dep.key()) {
+				*existing = dep;
+			} else {
+				deps.push(dep);
+			}
+		}
+
+		stack.pop();
+
+		Ok(EffectivePom {
+			group_id,
+			version,
+			pkg,
+			properties: props,
+			dep_management: managed,
+			deps,
+		})
+	}
+
+	fn pom(&mut self, coord: &Coordinate) -> Result<Pom> {
+		let key = coord.to_string();
+
+		if let Some(pom) = self.poms.get(&key) {
+			return Ok(pom.clone());
+		}
+
+		let (path, _) = self.ensure(coord, "pom")?;
+		let text = fs::read_to_string(&path)
+			.with_context(|| format!("pom: failed to read: {}", path.display()))?;
+		let pom = Pom::parse(&text)?;
+
+		self.poms.insert(key, pom.clone());
+
+		Ok(pom)
+	}
+
+	fn ensure(&self, coord: &Coordinate, ext: &str) -> Result<(PathBuf, String)> {
+		let version = coord.require_version()?;
+
+		if version.starts_with('[') || version.starts_with('(') {
+			bail!("ensure: version ranges are not supported: {}", coord);
+		}
+
+		if version.ends_with("-SNAPSHOT") {
+			bail!("ensure: snapshots are not supported: {}", coord);
+		}
+
+		if version.contains("${") {
+			bail!("ensure: unresolved version property: {}", coord);
+		}
+
+		let mut errors = Vec::new();
+
+		for repo in &self.repos {
+			match self.cache.ensure(coord, ext, &repo.url) {
+				Ok(path) => return Ok((path, repo.name.clone())),
+				Err(error) => errors.push(format!("{}: {error:#}", repo.name)),
+			}
+		}
+
+		bail!("ensure: failed to fetch: {} ({})", coord, errors.join("; "))
+	}
+}
+
+impl From<&Dependency> for ManagedDependency {
+	fn from(dep: &Dependency) -> Self {
+		Self {
+			version: dep.version.clone(),
+			scope: dep.scope.clone(),
+			dep_type: dep.dep_type.clone(),
+			classifier: dep.classifier.clone(),
+			exclusions: dep.exclusions.clone(),
+		}
+	}
+}
+
+impl ManagedDependency {
+	fn apply(&self, dep: &mut Dependency) {
+		if dep.version.is_none() {
+			dep.version = self.version.clone();
+		}
+
+		if dep.scope.is_none() {
+			dep.scope = self.scope.clone();
+		}
+
+		if dep.dep_type.is_none() {
+			dep.dep_type = self.dep_type.clone();
+		}
+
+		if dep.classifier.is_none() {
+			dep.classifier = self.classifier.clone();
+		}
+
+		if dep.exclusions.is_empty() {
+			dep.exclusions = self.exclusions.clone();
+		}
+	}
+}
+
+fn interpolate_dep(dep: &Dependency, props: &BTreeMap<String, String>) -> Dependency {
+	Dependency {
+		group_id: interpolate(&dep.group_id, props),
+		artifact_id: interpolate(&dep.artifact_id, props),
+		version: dep.version.as_deref().map(|val| interpolate(val, props)),
+		scope: dep.scope.as_deref().map(|val| interpolate(val, props)),
+		dep_type: dep.dep_type.as_deref().map(|val| interpolate(val, props)),
+		classifier: dep.classifier.as_deref().map(|val| interpolate(val, props)),
+		optional: dep.optional,
+		exclusions: dep
+			.exclusions
+			.iter()
+			.map(|ex| Exclusion {
+				group_id: interpolate(&ex.group_id, props),
+				artifact_id: interpolate(&ex.artifact_id, props),
+			})
+			.collect(),
+	}
+}
+
+fn insert_project(
+	props: &mut BTreeMap<String, String>,
+	group_id: &str,
+	artifact_id: &str,
+	version: &str,
+	pkg: &str,
+) {
+	for prefix in ["project", "pom"] {
+		props.insert(format!("{prefix}.groupId"), group_id.to_string());
+		props.insert(format!("{prefix}.artifactId"), artifact_id.to_string());
+		props.insert(format!("{prefix}.version"), version.to_string());
+		props.insert(format!("{prefix}.packaging"), pkg.to_string());
+	}
+
+	props.insert("groupId".to_string(), group_id.to_string());
+	props.insert("artifactId".to_string(), artifact_id.to_string());
+	props.insert("version".to_string(), version.to_string());
+	props.insert("packaging".to_string(), pkg.to_string());
+}
+
+fn is_excluded(coord: &Coordinate, exclusions: &[Exclusion]) -> bool {
+	exclusions.iter().any(|ex| {
+		(ex.group_id == "*" || ex.group_id == coord.group)
+			&& (ex.artifact_id == "*" || ex.artifact_id == coord.artifact)
+	})
+}

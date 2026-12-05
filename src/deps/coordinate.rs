@@ -33,15 +33,27 @@ impl Coordinate {
 	}
 
 	pub fn require_version(&self) -> Result<&str> {
-		self.version.as_deref().ok_or_else(|| anyhow::anyhow!("require_version: missing version"))
+		self.version
+			.as_deref()
+			.ok_or_else(|| anyhow::anyhow!("require_version: missing version"))
 	}
 
 	pub fn relative_dir(&self) -> Result<String> {
-		Ok(format!("{}/{}/{}", self.group.replace('.', "/"), self.artifact, self.require_version()?))
+		Ok(format!(
+			"{}/{}/{}",
+			self.group.replace('.', "/"),
+			self.artifact,
+			self.require_version()?
+		))
 	}
 
 	pub fn file_name(&self, ext: &str) -> Result<String> {
-		Ok(format!("{}-{}.{}", self.artifact, self.require_version()?, ext))
+		Ok(format!(
+			"{}-{}.{}",
+			self.artifact,
+			self.require_version()?,
+			ext
+		))
 	}
 
 	fn new(group: &str, artifact: &str, version: Option<&str>) -> Result<Self> {
@@ -65,7 +77,7 @@ impl Coordinate {
 		Ok(Self {
 			group: group.to_string(),
 			artifact: artifact.to_string(),
-			version: version.map(str::to_string)
+			version: version.map(str::to_string),
 		})
 	}
 }
