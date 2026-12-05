@@ -47,16 +47,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          tar -czf "dist/bd-${{ matrix.target }}.tar.gz" -C target/${{ matrix.target }}/release bd
+          tar -czf "dist/jpak-${{ matrix.target }}.tar.gz" -C target/${{ matrix.target }}/release jpak
       - name: Package (Windows)
         if: matrix.archive == 'zip'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path target/${{ matrix.target }}/release/bd.exe -DestinationPath "dist/bd-${{ matrix.target }}.zip"
+          Compress-Archive -Path target/${{ matrix.target }}/release/jpak.exe -DestinationPath "dist/jpak-${{ matrix.target }}.zip"
       - uses: actions/upload-artifact@v7
         with:
-          name: bd-${{ matrix.target }}
+          name: jpak-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
   
