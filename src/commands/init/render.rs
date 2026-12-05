@@ -142,11 +142,31 @@ pub fn write_templates(root: &Path, desc: &LanguageDescriptor) -> Result<WriteRe
 pub fn ensure_gitignore(root: &Path) -> Result<bool> {
 	let path = root.join(".gitignore");
 
-	if path.exists() {
+	if !path.exists() {
+		fs::write(&path, "/build\n/lib/jpak")
+			.with_context(|| format!("ensure_gitignore: failed to write: {}", path.display()))?;
+
+		return Ok(true);
+	}
+
+	let mut text = fs::read_to_string(&path)
+		.with_context(|| format!("ensure_gitignore: failed to read: {}", path.display()))?;
+
+	if text.lines().any(|line| {
+		matches!(
+			line.trim(),
+			"/lib/jpak" | "/lib/jpak/" | "lib/jpak" | "lib/jpak/"
+		)
+	}) {
 		return Ok(false);
 	}
 
-	fs::write(&path, "/build\n").with_context(|| format!("failed to write: {}", path.display()))?;
+	if !text.is_empty() && !text.ends_with('\n') {
+		text.push('\n');
+	}
+
+	fs::write(&path, text)
+		.with_context(|| format!("ensure_gitignore: failed to write: {}", path.display()))?;
 
 	Ok(true)
 }

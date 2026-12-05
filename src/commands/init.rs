@@ -5,9 +5,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
+use crate::ide;
+use crate::lang::descriptor;
 use crate::lang::descriptor::LanguageDescriptor;
 use crate::lang::detect::{self, Detection};
-use crate::{lang::descriptor, project::PROJECT_CONFIG};
+use crate::project::PROJECT_CONFIG;
+use crate::project::Project;
 
 pub fn run(loc: &Path, lang: Option<String>, force: bool) -> Result<()> {
 	let root = std::path::absolute(loc)
@@ -33,9 +36,19 @@ pub fn run(loc: &Path, lang: Option<String>, force: bool) -> Result<()> {
 
 	fs::create_dir_all(&root)
 		.with_context(|| format!("init: failed to create: {}", root.display()))?;
-	fs::create_dir_all(root.join("src"))
+
+	let src = desc
+		.as_ref()
+		.and_then(|desc| desc.defaults.src.as_deref())
+		.unwrap_or("src");
+	let tests = desc
+		.as_ref()
+		.and_then(|desc| desc.defaults.tests.as_deref())
+		.unwrap_or("tests");
+
+	fs::create_dir_all(root.join(src))
 		.with_context(|| format!("init: failed to create: {}", root.join("src").display()))?;
-	fs::create_dir_all(root.join("tests"))
+	fs::create_dir_all(root.join(tests))
 		.with_context(|| format!("init: failed to create: {}", root.join("tests").display()))?;
 
 	let detects = match &desc {
@@ -54,12 +67,29 @@ pub fn run(loc: &Path, lang: Option<String>, force: bool) -> Result<()> {
 
 	let gitignore_checked = render::ensure_gitignore(&root)?;
 
-	let written = match &desc {
+	let mut written = match &desc {
 		Some(desc) => render::write_templates(&root, desc)?,
 		None => render::WriteReport::default(),
 	};
 
 	render::write_config(&root, &contents)?;
+
+	let mut ide_skipped = false;
+
+	if desc.as_ref().is_some_and(|desc| desc.ide.is_some()) {
+		match Project::load(root.clone())
+			.and_then(|project| ide::sync(&project, &[], false, ide::Conflict::Skip))
+		{
+			Ok(report) if report.skipped => {
+				ide_skipped = true;
+			}
+			Ok(report) => {
+				written.created.extend(report.files);
+				written.created.push(report.lib_dir);
+			}
+			Err(error) => eprintln!("run: warning: failed to link with IDE: {error:#}"),
+		}
+	}
 
 	print_summary(
 		&root,
@@ -70,6 +100,13 @@ pub fn run(loc: &Path, lang: Option<String>, force: bool) -> Result<()> {
 		&written,
 		gitignore_checked,
 	);
+
+	if ide_skipped {
+		println!(
+			"\nWarning: IDE support may not function because .project or .classpath already exists and are not managed by jpak"
+		);
+		println!("\tTip: Run `jpak sync --force` to overwrite .project and .classpath");
+	}
 
 	Ok(())
 }

@@ -13,6 +13,8 @@ pub struct LanguageDescriptor {
 	#[serde(default)]
 	pub exts: Vec<String>,
 	#[serde(default)]
+	pub ide: Option<String>,
+	#[serde(default)]
 	pub defaults: DescriptorDefaults,
 	#[serde(default)]
 	pub repos: BTreeMap<String, String>,

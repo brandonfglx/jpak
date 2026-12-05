@@ -2,6 +2,7 @@ pub mod cli;
 pub mod commands;
 pub mod config;
 pub mod deps;
+pub mod ide;
 pub mod lang;
 pub mod project;
 
@@ -18,6 +19,7 @@ pub fn run() -> anyhow::Result<()> {
 		Command::Rm { name } => commands::rm::run(&name),
 		Command::Build {} => commands::build::run(),
 		Command::Run { args } => commands::run::run(&args),
+		Command::Sync { force } => commands::sync::run(force),
 		Command::Pak {} => commands::pak::run(),
 	}
 }

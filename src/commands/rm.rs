@@ -25,5 +25,6 @@ pub fn run(name: &str) -> Result<()> {
 	res.lockfile.write(&project.root().join(LOCK_FILE))?;
 
 	println!("\nRemoved {}\n", key);
+	super::sync(&project, &res.artifacts);
 	Ok(())
 }

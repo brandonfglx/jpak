@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 
 use crate::deps::lockfile::{LOCK_FILE, Lockfile};
-use crate::deps::resolver::Resolver;
+use crate::deps::resolver::{Resolution, Resolver};
 use crate::lang::command;
 use crate::project::{PROJECT_CONFIG, Project};
 
@@ -20,23 +20,27 @@ pub fn run() -> Result<()> {
 	Ok(())
 }
 
+pub fn resolve(project: &Project) -> Result<Resolution> {
+	let lock_path = project.root().join(LOCK_FILE);
+	let lockfile = Lockfile::load(&lock_path)?;
+	let mut resolver = Resolver::new(project)?;
+
+	if lockfile.matches(&project.config().deps) {
+		resolver.restore(&lockfile)
+	} else {
+		let res = resolver.resolve(&project.config().deps)?;
+		res.lockfile.write(&lock_path)?;
+		Ok(res)
+	}
+}
+
 pub fn build(project: &Project) -> Result<Output> {
 	let lang = &project.config().lang;
 	let Some(template) = lang.build.as_deref() else {
 		bail!("build: build is not configured in {}", PROJECT_CONFIG);
 	};
 
-	let lock_path = project.root().join(LOCK_FILE);
-	let lockfile = Lockfile::load(&lock_path)?;
-	let mut resolver = Resolver::new(project)?;
-	let res = if lockfile.matches(&project.config().deps) {
-		resolver.restore(&lockfile)?
-	} else {
-		let res = resolver.resolve(&project.config().deps)?;
-		res.lockfile.write(&lock_path)?;
-		res
-	};
-
+	let res = resolve(project)?;
 	let classpath = res.classpath();
 
 	fs::create_dir_all(project.build())
