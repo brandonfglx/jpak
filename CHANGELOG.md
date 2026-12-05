@@ -1,3 +1,10 @@
+# Release v0.0.2
+What's new:
+ - IDE support for jpak by borrowing `.project`/`.classpath` design of Eclipse projects (stores dependencies as `.jar`s inside `lib/`)
+
+Caveats:
+ - `test`, `pak`, and `lint` are not implemented
+
 # Release v0.0.1
 What's new:
  - init: initialize a jpak directory, set language using `--language` or `-l`

@@ -25,6 +25,7 @@ Hooray! Now you have your very first `jpak` project. Most of the project configu
  - run: runs the project at the start point/file specified in `project.toml`
  - test: runs the project's tests located in the test folder specified in `project.toml`
  - lint: lints the current project based on an external linter or rules set forth in the file denoted in `project.toml`
+ - pak: packages binaries into archives or utilize an external program to generate release binaries
 
 # `jpak` Project Structure
 ```
@@ -42,6 +43,9 @@ Hooray! Now you have your very first `jpak` project. Most of the project configu
  - Dependency Management
 	- `jpak` uses whatever source the user sets. Currently, `jpak` can only filter out dependencies if the repository it is fetching from is similar to the Maven Central Repository, which relies on `pom.xml`. Since this tool is intended for Java, it will reflect dependency utilization of established dependency managers like Maven and Gradle. To add a repository, call `cargo add [group]:[artifact][:[version]]` - if no version is provided, the latest version is fetched from the MCR.
 	- As of v0.0.1, dependencies are not stored inside the project root. Instead, `jpak` keeps track of dependencies by building a `project.lock` file in the project directory and stores dependencies inside the user's cache directory. It is planned to upgrade the current system to one that is similar to Gradle, where dependencies are stored as `.class` files or `.jar`s inside a `lib/` in the project directory. This allows IDEs or extensions to automatically detect dependencies and provide syntax and highlighting support (however, this may mislead those programs to believing that a `jpak` is a Gradle or Maven project).
+ - IDE Support
+	- What's the point of a dependency manager when you can't have autocomplete? Well, `jpak` has the solution for you. Since most IDEs and language extensions do not support any type of dependency manager by itself, `jpak` needs to somehow manipulate the IDE to recognize it as one. Since this process requires leveraging other dependency managers, `jpak` cannot make autocomplete work for any language, only the languages that are bundled with `jpak`. Consider using `jpak`'s custom mode for projects that do not need dependencies (so that there isn't error markings when trying to resolve dependencies).
+	- For Java, `jpak` generates files to replicate Eclipse's project structure which is supported on most IDEs and extensions. A `.project` and a `.classfile` are created to trick IDEs into believing that a `jpak` is an Eclipse project. However, `jpak` stores its dependencies inside the user's caches, so the `lib/` folder has symlinks to those caches or copies them directly so that the IDE can parse through dependencies.
 
 # License
-`jpak` is licensed under [GNU General Public License Version 3](./LICENSE)
+`jpak` is licensed under [GNU General Public License Version 3](./LICENSE).
