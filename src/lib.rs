@@ -1,9 +1,9 @@
 pub mod cli;
 pub mod commands;
 pub mod config;
+pub mod deps;
 pub mod lang;
 pub mod project;
-pub mod deps;
 
 use clap::Parser;
 
