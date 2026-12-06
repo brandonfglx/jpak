@@ -1,7 +1,7 @@
 pub mod render;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
@@ -12,6 +12,7 @@ use crate::lang::descriptor::LanguageDescriptor;
 use crate::lang::detect::{self, Detection};
 use crate::project::PROJECT_CONFIG;
 use crate::project::Project;
+use crate::utils::fs::relative;
 
 pub fn run(loc: &Path, lang: Option<String>, force: bool) -> Result<()> {
 	let root = std::path::absolute(loc)
@@ -96,7 +97,7 @@ pub fn run(loc: &Path, lang: Option<String>, force: bool) -> Result<()> {
 				written.created.extend(report.files);
 				written.created.push(report.lib_dir);
 			}
-			Err(error) => eprintln!("run: warning: failed to link with IDE: {error:#}"),
+			Err(error) => eprintln!("init: warning: failed to link with IDE: {error:#}"),
 		}
 	}
 
@@ -193,8 +194,4 @@ fn print_summary(
 	println!("\nNext:");
 	println!("\tcd {}", root.display());
 	println!("\tjpak run");
-}
-
-fn relative(root: &Path, path: &Path) -> PathBuf {
-	path.strip_prefix(root).unwrap_or(path).to_path_buf()
 }

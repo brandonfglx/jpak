@@ -8,6 +8,7 @@ use sha1::{Digest, Sha1};
 use sha2::Sha256;
 
 use crate::deps::coordinate::Coordinate;
+use crate::utils::fs::write;
 
 pub struct Cache {
 	root: PathBuf,
@@ -67,12 +68,7 @@ impl Cache {
 				.with_context(|| format!("ensure: failed to create: {}", parent.display()))?;
 		}
 
-		let temp = path.with_extension(format!("{ext}.temp-{}", std::process::id()));
-
-		fs::write(&temp, bytes)
-			.with_context(|| format!("ensure: failed to write: {}", temp.display()))?;
-		fs::rename(&temp, &path)
-			.with_context(|| format!("ensure: failed to move: {}", path.display()))?;
+		write(&path, bytes)?;
 
 		Ok(path)
 	}

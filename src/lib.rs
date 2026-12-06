@@ -5,6 +5,7 @@ pub mod deps;
 pub mod ide;
 pub mod lang;
 pub mod project;
+pub mod utils;
 
 use clap::Parser;
 
@@ -21,7 +22,6 @@ pub fn run() -> anyhow::Result<()> {
 		Command::Run { args } => commands::run::run(&args),
 		Command::Test { args } => commands::test::run(&args),
 		Command::Sync { force } => commands::sync::run(force),
-		Command::Lint {} => commands::lint::run(),
 		Command::Pak {} => commands::pak::run(),
 	}
 }

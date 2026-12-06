@@ -1,5 +1,210 @@
-use anyhow::{Result, bail};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+
+use crate::commands::build;
+use crate::lang::command;
+use crate::lang::descriptor::{self, LanguageDescriptor, PakDescriptor};
+use crate::project::{PROJECT_CONFIG, Project};
+use crate::utils::fs::{clean_dir, normalize};
+
+const DEFAULT_PAK_OUTPUT: &str = "{build}/package";
+const DEFAULT_PAK_TYPE: &str = "app-image";
+const PAK_INPUT: &str = "package-input";
 
 pub fn run() -> Result<()> {
-	bail!("unimplemented");
+	let project = Project::from_current_dir()?;
+	pak(&project)
+}
+
+pub fn pak(project: &Project) -> Result<()> {
+	let lang = &project.config().lang;
+	let desc = descriptor::find(&project.config().project.lang)?;
+	let pak = desc.as_ref().map(|desc| &desc.pak);
+	let cmds = desc.as_ref().map(|desc| &desc.cmds);
+
+	let Some(template) = lang
+		.pak
+		.as_deref()
+		.or_else(|| cmds.and_then(|cmds| cmds.get("pak").map(Vec::as_slice)))
+	else {
+		bail!("pak: packaging not configured: {}", PROJECT_CONFIG);
+	};
+
+	let build_step = lang
+		.pak_build
+		.as_deref()
+		.or_else(|| cmds.and_then(|cmds| cmds.get("pak-build").map(Vec::as_slice)));
+
+	let built = build::build(project)?;
+	let main = lang
+		.main
+		.clone()
+		.or_else(|| desc.as_ref().and_then(|desc| desc.defaults.main.clone()))
+		.filter(|main| !main.trim().is_empty());
+	let output = pak_output(project, pak)?;
+	let kind = lang
+		.pak_type
+		.clone()
+		.or_else(|| pak.and_then(|pak| pak.kind.clone()))
+		.filter(|kind| !kind.trim().is_empty())
+		.unwrap_or_else(|| DEFAULT_PAK_TYPE.to_string());
+	let name = lang
+		.pak_name
+		.clone()
+		.filter(|name| !name.trim().is_empty())
+		.unwrap_or_else(|| project.config().project.name.clone());
+	let jar_name = format!("{}.jar", safe_name(&name));
+	let input = project.build().join(PAK_INPUT);
+	let jar = input.join(&jar_name);
+	let input = normalize(&input);
+	let output = normalize(&output);
+	let classes = normalize(&built.dir);
+
+	if output.starts_with(&input)
+		|| input.starts_with(&output)
+		|| output.starts_with(&classes)
+		|| classes.starts_with(&output)
+	{
+		bail!(
+			"pak: overlapping output and artifacts: {}",
+			output.display()
+		);
+	}
+
+	prepare_dir(project, &input)?;
+	prepare_dir(project, &output)?;
+	copy_artifacts(&built.artifacts, &input)?;
+
+	let sources = command::sources(project)?;
+	let sources_file = command::write_sources(project, &sources)?;
+	let mut vars = command::variables(project, &sources_file, &built.dir, &built.classpath)?;
+
+	if let Some(main) = main {
+		vars.insert("main".to_string(), main);
+	}
+
+	for key in ["archiver", "packager"] {
+		if let Some(tool) = tool(project, desc.as_ref(), key) {
+			vars.insert(key.to_string(), tool);
+		}
+	}
+
+	vars.insert("pak_input".to_string(), input.display().to_string());
+	vars.insert("pak_output".to_string(), output.display().to_string());
+	vars.insert("pak_type".to_string(), kind);
+	vars.insert("pak_name".to_string(), name.clone());
+	vars.insert("pak_main_jar".to_string(), jar.display().to_string());
+	vars.insert("pak_main_jar_name".to_string(), jar_name);
+
+	if let Some(template) = build_step {
+		let argv = command::expand_argv(project, template, &vars, &sources)?;
+		command::execute(project, &argv)?;
+
+		if !jar.is_file() {
+			bail!("pak: unable to build: {}", jar.display());
+		}
+	}
+
+	let argv = command::expand_argv(project, template, &vars, &sources)?;
+	command::execute(project, &argv)?;
+
+	println!("Packaged '{}' at {}", name, output.display());
+	Ok(())
+}
+
+fn pak_output(project: &Project, pak: Option<&PakDescriptor>) -> Result<PathBuf> {
+	let raw = project
+		.config()
+		.lang
+		.pak_output
+		.as_deref()
+		.or_else(|| pak.and_then(|pak| pak.output.as_deref()))
+		.filter(|val| !val.trim().is_empty())
+		.unwrap_or(DEFAULT_PAK_OUTPUT);
+
+	command::resolve_path(project, raw)
+}
+
+fn tool(project: &Project, desc: Option<&LanguageDescriptor>, key: &str) -> Option<String> {
+	if let Some(val) = project
+		.config()
+		.lang
+		.vals
+		.get(key)
+		.and_then(|val| val.as_str())
+	{
+		let val = val.trim();
+
+		if !val.is_empty() {
+			return Some(val.to_string());
+		}
+	}
+
+	desc?
+		.tools
+		.iter()
+		.find(|tool| tool.key == key)?
+		.names
+		.first()
+		.cloned()
+}
+
+fn copy_artifacts(artifacts: &[PathBuf], input: &Path) -> Result<()> {
+	for artifact in artifacts {
+		let name = artifact.file_name().with_context(|| {
+			format!(
+				"copy_artifacts: dependency has no name: {}",
+				artifact.display()
+			)
+		})?;
+		let target = input.join(name);
+
+		fs::copy(artifact, &target).with_context(|| {
+			format!(
+				"copy_artifacts: failed to copy: {} -> {}",
+				artifact.display(),
+				target.display()
+			)
+		})?;
+	}
+
+	Ok(())
+}
+
+fn prepare_dir(project: &Project, path: &Path) -> Result<()> {
+	let root = normalize(project.root());
+	let build = normalize(&project.build());
+	let src = normalize(&project.src());
+	let tests = normalize(&project.tests());
+	let path = normalize(path);
+
+	if path == root || path == build || path == src || path == tests {
+		bail!("pak: cannot clean protected directory: {}", path.display());
+	}
+
+	if !path.starts_with(&build) {
+		bail!("pak: output must be inside build: {}", path.display());
+	}
+
+	clean_dir(&path)
+}
+
+fn safe_name(name: &str) -> String {
+	let mut out = String::new();
+
+	for ch in name.chars() {
+		if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.') {
+			out.push(ch);
+		} else {
+			out.push('_');
+		}
+	}
+
+	if out.is_empty() {
+		"app".to_string()
+	} else {
+		out
+	}
 }

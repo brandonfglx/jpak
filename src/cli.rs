@@ -39,6 +39,5 @@ pub enum Command {
 		#[arg(long, short)]
 		force: bool,
 	},
-	Lint {},
 	Pak {},
 }

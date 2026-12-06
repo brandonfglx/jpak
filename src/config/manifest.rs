@@ -45,6 +45,16 @@ pub struct LangConfig {
 	#[serde(default)]
 	pub test: Option<Vec<String>>,
 	#[serde(default)]
+	pub pak: Option<Vec<String>>,
+	#[serde(default)]
+	pub pak_build: Option<Vec<String>>,
+	#[serde(default)]
+	pub pak_type: Option<String>,
+	#[serde(default)]
+	pub pak_output: Option<String>,
+	#[serde(default)]
+	pub pak_name: Option<String>,
+	#[serde(default)]
 	pub test_build: Option<Vec<String>>,
 	#[serde(default)]
 	pub test_output: Option<String>,

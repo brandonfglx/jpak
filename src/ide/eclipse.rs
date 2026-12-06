@@ -1,5 +1,4 @@
 use std::fs;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -8,6 +7,7 @@ use crate::commands;
 use crate::deps::cache::Cache;
 use crate::lang::command;
 use crate::project::Project;
+use crate::utils::fs::clean_dir;
 
 use super::{Conflict, Report};
 
@@ -79,7 +79,7 @@ pub fn sync(
 }
 
 fn materialize(artifacts: &[PathBuf], lib_dir: &Path) -> Result<Vec<String>> {
-	reset_dir(lib_dir)?;
+	clean_dir(lib_dir)?;
 
 	if artifacts.is_empty() {
 		return Ok(Vec::new());
@@ -122,31 +122,6 @@ fn materialize(artifacts: &[PathBuf], lib_dir: &Path) -> Result<Vec<String>> {
 	entries.dedup();
 
 	Ok(entries)
-}
-
-fn reset_dir(path: &Path) -> Result<()> {
-	match fs::symlink_metadata(path) {
-		Ok(meta) if meta.file_type().is_symlink() => {
-			fs::remove_file(path)
-				.with_context(|| format!("reset_dir: failed to remove: {}", path.display()))?;
-		}
-		Ok(meta) if meta.is_dir() => {
-			fs::remove_dir_all(path)
-				.with_context(|| format!("reset_dir: failed to remove: {}", path.display()))?;
-		}
-		Ok(_) => {
-			fs::remove_file(path)
-				.with_context(|| format!("reset_dir: failed to remove: {}", path.display()))?;
-		}
-		Err(error) if error.kind() == ErrorKind::NotFound => {}
-		Err(error) => {
-			return Err(error)
-				.with_context(|| format!("reset_dir: failed to inspect: {}", path.display()));
-		}
-	}
-
-	fs::create_dir_all(path)
-		.with_context(|| format!("reset_dir: failed to create: {}", path.display()))
 }
 
 fn link_or_copy(source: &Path, dest: &Path) -> Result<()> {

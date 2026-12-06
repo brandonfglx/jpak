@@ -111,6 +111,22 @@ pub fn descriptor_config(
 		lang["test-deps"] = Item::Table(deps);
 	}
 
+	if let Some(pak_build) = desc.cmds.get("pak-build") {
+		lang["pak-build"] = value(string_array(pak_build));
+	}
+
+	if let Some(pak) = desc.cmds.get("pak") {
+		lang["pak"] = value(string_array(pak));
+	}
+
+	if let Some(output) = &desc.pak.output {
+		lang["pak-output"] = value(output.as_str());
+	}
+
+	if let Some(kind) = &desc.pak.kind {
+		lang["pak-kind"] = value(kind.as_str());
+	}
+
 	doc["lang"] = Item::Table(lang);
 
 	if !desc.repos.is_empty() {

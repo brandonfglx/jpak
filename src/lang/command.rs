@@ -7,6 +7,8 @@ use anyhow::{Context, Result, bail};
 use walkdir::WalkDir;
 
 use crate::project::Project;
+use crate::utils::fs::relative;
+use crate::utils::os::cp_sep;
 
 pub fn sources(project: &Project) -> Result<Vec<PathBuf>> {
 	sources_at(project, &project.src())
@@ -62,7 +64,9 @@ pub fn write_sources_at(
 	let mut text = String::new();
 
 	for source in sources {
-		text.push_str(&argfile_line(&relative_path(project, source)));
+		text.push_str(&argfile_line(
+			&relative(project.root(), source).display().to_string(),
+		));
 		text.push('\n');
 	}
 
@@ -123,7 +127,7 @@ pub fn variables(
 		sources_file.display().to_string(),
 	);
 
-	let sep = if cfg!(windows) { ";" } else { ":" };
+	let sep = cp_sep();
 	let run_cp = if classpath.is_empty() {
 		output.display().to_string()
 	} else {
@@ -146,7 +150,11 @@ pub fn expand_argv(
 
 	for arg in template {
 		if arg == "{sources}" {
-			argv.extend(sources.iter().map(|source| relative_path(project, source)));
+			argv.extend(
+				sources
+					.iter()
+					.map(|source| relative(project.root(), source).display().to_string()),
+			);
 			continue;
 		}
 
@@ -213,13 +221,6 @@ fn base_variables(project: &Project) -> BTreeMap<String, String> {
 	);
 
 	vars
-}
-
-fn relative_path(project: &Project, path: &Path) -> String {
-	path.strip_prefix(project.root())
-		.unwrap_or(path)
-		.to_string_lossy()
-		.into_owned()
 }
 
 fn argfile_line(path: &str) -> String {

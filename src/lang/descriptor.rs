@@ -14,6 +14,15 @@ pub struct TestDescriptor {
 	pub deps: BTreeMap<String, String>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct PakDescriptor {
+	#[serde(default)]
+	pub output: Option<String>,
+	#[serde(default, rename = "type")]
+	pub kind: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct LanguageDescriptor {
@@ -27,6 +36,8 @@ pub struct LanguageDescriptor {
 	pub ide: Option<String>,
 	#[serde(default)]
 	pub test: TestDescriptor,
+	#[serde(default)]
+	pub pak: PakDescriptor,
 	#[serde(default)]
 	pub defaults: DescriptorDefaults,
 	#[serde(default)]

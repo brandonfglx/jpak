@@ -51,18 +51,6 @@ impl Lockfile {
 		toml::from_str(&text).with_context(|| format!("load: failed to parse: {}", path.display()))
 	}
 
-	pub fn write(&self, path: &Path) -> Result<()> {
-		let text = toml::to_string_pretty(self).context("write: failed to serialize")?;
-		let temp = path.with_extension("lock.tmp");
-
-		fs::write(&temp, text)
-			.with_context(|| format!("write: failed to write: {}", temp.display()))?;
-		fs::rename(&temp, path)
-			.with_context(|| format!("write: failed to move: {}", path.display()))?;
-
-		Ok(())
-	}
-
 	pub fn sort(&mut self) {
 		self.pkgs.sort_by(|left, right| {
 			left.name

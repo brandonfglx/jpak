@@ -1,14 +1,14 @@
-use std::fs;
-use std::io::ErrorKind;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 
 use crate::commands::build;
 use crate::deps::resolver::Resolver;
 use crate::lang::command;
 use crate::lang::descriptor::{self, TestDescriptor};
 use crate::project::{PROJECT_CONFIG, Project};
+use crate::utils::fs::{clean_dir, normalize};
+use crate::utils::os::cp_sep;
 
 const DEFAULT_TEST_OUTPUT: &str = "{build}/tests";
 
@@ -173,51 +173,8 @@ fn prepare_output(project: &Project, output: &Path, main_output: &Path) -> Resul
 	clean_dir(&output)
 }
 
-fn clean_dir(path: &Path) -> Result<()> {
-	match fs::symlink_metadata(path) {
-		Ok(meta) if meta.file_type().is_symlink() => {
-			fs::remove_file(path)
-				.with_context(|| format!("clean_dir: failed to remove: {}", path.display()))?;
-		}
-		Ok(meta) if meta.is_dir() => {
-			fs::remove_dir_all(path)
-				.with_context(|| format!("clean_dir: failed to remove: {}", path.display()))?;
-		}
-		Ok(_) => {
-			fs::remove_file(path)
-				.with_context(|| format!("clean_dir: failed to remove: {}", path.display()))?;
-		}
-		Err(error) if error.kind() == ErrorKind::NotFound => {}
-		Err(error) => {
-			return Err(error)
-				.with_context(|| format!("clean_dir: failed to inspect: {}", path.display()));
-		}
-	}
-
-	fs::create_dir_all(path)
-		.with_context(|| format!("clean_dir: failed to create: {}", path.display()))
-}
-
-fn normalize(path: &Path) -> PathBuf {
-	let mut out = PathBuf::new();
-
-	for comp in path.components() {
-		match comp {
-			Component::CurDir => {}
-			Component::ParentDir => {
-				if !out.pop() && !out.has_root() {
-					out.push(comp.as_os_str());
-				}
-			}
-			_ => out.push(comp.as_os_str()),
-		}
-	}
-
-	out
-}
-
 fn join_paths(paths: &[PathBuf]) -> String {
-	let sep = if cfg!(windows) { ";" } else { ":" };
+	let sep = cp_sep();
 
 	paths
 		.iter()
@@ -227,7 +184,7 @@ fn join_paths(paths: &[PathBuf]) -> String {
 }
 
 fn join_classpath(parts: &[String]) -> String {
-	let sep = if cfg!(windows) { ";" } else { ":" };
+	let sep = cp_sep();
 
 	parts
 		.iter()

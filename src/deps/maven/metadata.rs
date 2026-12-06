@@ -1,6 +1,8 @@
 use anyhow::{Context, Result};
 use roxmltree::Document;
 
+use crate::utils::xml::{child, text};
+
 pub fn latest(xml: &str) -> Result<String> {
 	let doc = Document::parse(xml).context("latest: invalid XML")?;
 	let root = doc.root_element();
@@ -22,19 +24,4 @@ pub fn latest(xml: &str) -> Result<String> {
 		.filter_map(|node| text(node))
 		.next_back()
 		.context("latest: no versions")
-}
-
-fn child<'a, 'inp>(
-	node: roxmltree::Node<'a, 'inp>,
-	name: &str,
-) -> Option<roxmltree::Node<'a, 'inp>> {
-	node.children()
-		.find(|child| child.is_element() && child.tag_name().name() == name)
-}
-
-fn text(node: roxmltree::Node<'_, '_>) -> Option<String> {
-	node.text()
-		.map(str::trim)
-		.filter(|txt| !txt.is_empty())
-		.map(str::to_string)
 }

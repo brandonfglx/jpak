@@ -10,6 +10,7 @@ use crate::deps::lockfile::{LockedPackage, Lockfile, VERSION_DEFAULT};
 use crate::deps::maven::metadata;
 use crate::deps::maven::pom::{Dependency, Exclusion, Pom, interpolate, resolve_properties};
 use crate::project::Project;
+use crate::utils::os::cp_sep;
 
 #[derive(Debug, Clone)]
 struct Repository {
@@ -57,7 +58,7 @@ pub struct Resolution {
 
 impl Resolution {
 	pub fn classpath(&self) -> String {
-		let sep = if cfg!(windows) { ";" } else { ":" };
+		let sep = cp_sep();
 
 		self.artifacts
 			.iter()

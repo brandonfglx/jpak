@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result, bail};
 use roxmltree::{Document, Node};
 
+use crate::utils::xml::{child, child_text, text};
+
 #[derive(Debug, Clone, Default)]
 pub struct Pom {
 	pub group_id: Option<String>,
@@ -218,20 +220,4 @@ fn parse_properties(project: Node<'_, '_>) -> BTreeMap<String, String> {
 	}
 
 	props
-}
-
-fn child_text(node: Node<'_, '_>, name: &str) -> Option<String> {
-	child(node, name).and_then(text)
-}
-
-fn child<'a, 'inp>(node: Node<'a, 'inp>, name: &str) -> Option<Node<'a, 'inp>> {
-	node.children()
-		.find(|child| child.is_element() && child.tag_name().name() == name)
-}
-
-fn text(node: Node<'_, '_>) -> Option<String> {
-	node.text()
-		.map(str::trim)
-		.filter(|text| !text.is_empty())
-		.map(str::to_string)
 }
