@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 
@@ -10,7 +11,7 @@ use crate::deps::lockfile::{LockedPackage, Lockfile, VERSION_DEFAULT};
 use crate::deps::maven::metadata;
 use crate::deps::maven::pom::{Dependency, Exclusion, Pom, interpolate, resolve_properties};
 use crate::project::Project;
-use crate::utils::os::cp_sep;
+use crate::utils::os::join_paths;
 
 #[derive(Debug, Clone)]
 struct Repository {
@@ -46,7 +47,7 @@ struct Request {
 #[derive(Debug, Clone)]
 struct Selected {
 	coord: Coordinate,
-	effective: EffectivePom,
+	effective: Arc<EffectivePom>,
 	deps: Vec<String>,
 }
 
@@ -58,21 +59,15 @@ pub struct Resolution {
 
 impl Resolution {
 	pub fn classpath(&self) -> String {
-		let sep = cp_sep();
-
-		self.artifacts
-			.iter()
-			.map(|path| path.display().to_string())
-			.collect::<Vec<_>>()
-			.join(sep)
+		join_paths(&self.artifacts)
 	}
 }
 
 pub struct Resolver {
 	cache: Cache,
 	repos: Vec<Repository>,
-	poms: BTreeMap<String, Pom>,
-	effective: BTreeMap<String, EffectivePom>,
+	poms: BTreeMap<String, Arc<Pom>>,
+	effective: BTreeMap<String, Arc<EffectivePom>>,
 	metadata: BTreeMap<String, String>,
 }
 
@@ -116,11 +111,14 @@ impl Resolver {
 			coord.group.replace('.', "/"),
 			coord.artifact
 		);
-		let repos = self.repos.clone();
 		let mut errors = Vec::new();
 
-		for repo in &repos {
-			let url = format!("{}/{}", repo.url.trim_end_matches('/'), rel);
+		for index in 0..self.repos.len() {
+			let (repo_name, repo_url) = {
+				let repo = &self.repos[index];
+				(repo.name.clone(), repo.url.clone())
+			};
+			let url = format!("{}/{}", repo_url.trim_end_matches('/'), rel);
 
 			match Cache::fetch_text(&url) {
 				Ok(xml) => match metadata::latest(&xml) {
@@ -128,9 +126,9 @@ impl Resolver {
 						self.metadata.insert(key.clone(), ver.clone());
 						return Ok(ver);
 					}
-					Err(error) => errors.push(format!("{}: {error:#}", repo.name)),
+					Err(error) => errors.push(format!("{}: {error:#}", repo_name)),
 				},
-				Err(error) => errors.push(format!("{}: {error:#}", repo.name)),
+				Err(error) => errors.push(format!("{}: {error:#}", repo_name)),
 			}
 		}
 
@@ -353,15 +351,15 @@ impl Resolver {
 		bail!("locate: failed to fetch: {} ({})", coord, errors.join("; "))
 	}
 
-	fn effective(&mut self, coord: &Coordinate) -> Result<EffectivePom> {
+	fn effective(&mut self, coord: &Coordinate) -> Result<Arc<EffectivePom>> {
 		let key = coord.to_string();
 
 		if let Some(eff) = self.effective.get(&key) {
-			return Ok(eff.clone());
+			return Ok(Arc::clone(eff));
 		}
 
 		let mut stack = Vec::new();
-		let eff = self.effective_inner(coord, &mut stack)?;
+		let eff = Arc::new(self.effective_inner(coord, &mut stack)?);
 
 		self.effective.insert(key, eff.clone());
 
@@ -503,17 +501,17 @@ impl Resolver {
 		})
 	}
 
-	fn pom(&mut self, coord: &Coordinate) -> Result<Pom> {
+	fn pom(&mut self, coord: &Coordinate) -> Result<Arc<Pom>> {
 		let key = coord.to_string();
 
 		if let Some(pom) = self.poms.get(&key) {
-			return Ok(pom.clone());
+			return Ok(Arc::clone(pom));
 		}
 
 		let (path, _) = self.ensure(coord, "pom")?;
 		let text = fs::read_to_string(&path)
 			.with_context(|| format!("pom: failed to read: {}", path.display()))?;
-		let pom = Pom::parse(&text)?;
+		let pom = Arc::new(Pom::parse(&text)?);
 
 		self.poms.insert(key, pom.clone());
 

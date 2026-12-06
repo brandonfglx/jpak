@@ -7,7 +7,6 @@ use crate::deps::lockfile::{LOCK_FILE, Lockfile};
 use crate::deps::resolver::{Resolution, Resolver};
 use crate::lang::command;
 use crate::project::{PROJECT_CONFIG, Project};
-use crate::utils::fs::write;
 
 #[derive(Debug, Clone)]
 pub struct Output {
@@ -31,12 +30,7 @@ pub fn resolve(project: &Project) -> Result<Resolution> {
 		resolver.restore(&lockfile)
 	} else {
 		let res = resolver.resolve(&project.config().deps)?;
-		write(
-			&lock_path,
-			toml::to_string_pretty(&res.lockfile)
-				.context("write: failed to serialize")?
-				.into_bytes(),
-		)?;
+		res.lockfile.write(&lock_path)?;
 		Ok(res)
 	}
 }

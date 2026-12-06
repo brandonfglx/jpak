@@ -40,6 +40,11 @@ impl Default for Lockfile {
 }
 
 impl Lockfile {
+	pub fn write(&self, path: &Path) -> Result<()> {
+		let text = toml::to_string_pretty(self).context("write: failed to serialize")?;
+		crate::utils::fs::write(path, text.into_bytes())
+	}
+
 	pub fn load(path: &Path) -> Result<Self> {
 		if !path.exists() {
 			return Ok(Self::default());

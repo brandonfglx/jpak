@@ -1,11 +1,10 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 
 use crate::config::edit;
 use crate::deps::coordinate::Coordinate;
 use crate::deps::lockfile::LOCK_FILE;
 use crate::deps::resolver::Resolver;
 use crate::project::Project;
-use crate::utils::fs::write;
 
 pub fn run(name: &str) -> Result<()> {
 	let project = Project::from_current_dir()?;
@@ -23,12 +22,7 @@ pub fn run(name: &str) -> Result<()> {
 		bail!("rm: not a dependency: {}", key);
 	}
 
-	write(
-		&project.root().join(LOCK_FILE),
-		toml::to_string_pretty(&res.lockfile)
-			.context("write: failed to serialize")?
-			.into_bytes(),
-	)?;
+	res.lockfile.write(&project.root().join(LOCK_FILE))?;
 
 	println!("\nRemoved {}\n", key);
 	super::sync(&project, &res.artifacts);

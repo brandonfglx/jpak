@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
 
-use anyhow::{Context, Result};
+use anyhow::{Result, anyhow};
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -57,9 +58,9 @@ pub struct DescriptorDefaults {
 	pub src: Option<String>,
 	pub tests: Option<String>,
 	pub build: Option<String>,
-	pub provider: Option<String>,
 	pub release: Option<String>,
 	pub output: Option<String>,
+	pub provider: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -90,26 +91,37 @@ pub struct TemplateFile {
 	pub contents: String,
 }
 
-pub fn embedded() -> Result<Vec<LanguageDescriptor>> {
-	let mut descs = Vec::new();
+pub fn embedded() -> Result<Arc<Vec<LanguageDescriptor>>> {
+	static CACHE: OnceLock<Result<Arc<Vec<LanguageDescriptor>>, String>> = OnceLock::new();
 
-	for text in crate::lang::EMBEDDED_LANGUAGES {
-		let desc = toml::from_str(text).context("failed to parse embedded language descriptor")?;
-		descs.push(desc);
-	}
+	let cached = CACHE.get_or_init(|| {
+		let mut descs = Vec::new();
 
-	Ok(descs)
+		for text in crate::lang::EMBEDDED_LANGUAGES {
+			let desc: LanguageDescriptor = toml::from_str(text).map_err(|error| {
+				format!("failed to parse embedded language descriptor: {error}")
+			})?;
+			descs.push(desc);
+		}
+
+		Ok(Arc::new(descs))
+	});
+
+	cached
+		.as_ref()
+		.map(Arc::clone)
+		.map_err(|error| anyhow!(error.clone()))
 }
 
 pub fn find(id: &str) -> Result<Option<LanguageDescriptor>> {
-	for desc in embedded()? {
-		if desc.id.to_lowercase() == id.to_lowercase()
+	for desc in embedded()?.iter() {
+		if desc.id.eq_ignore_ascii_case(id)
 			|| desc
 				.aliases
 				.iter()
-				.any(|alias| alias.to_lowercase() == id.to_lowercase())
+				.any(|alias| alias.eq_ignore_ascii_case(id))
 		{
-			return Ok(Some(desc));
+			return Ok(Some(desc.clone()));
 		}
 	}
 

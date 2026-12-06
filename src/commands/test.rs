@@ -8,7 +8,7 @@ use crate::lang::command;
 use crate::lang::descriptor::{self, TestDescriptor};
 use crate::project::{PROJECT_CONFIG, Project};
 use crate::utils::fs::{clean_dir, normalize};
-use crate::utils::os::cp_sep;
+use crate::utils::os::{join_classpath, join_paths};
 
 const DEFAULT_TEST_OUTPUT: &str = "{build}/tests";
 
@@ -171,25 +171,4 @@ fn prepare_output(project: &Project, output: &Path, main_output: &Path) -> Resul
 	}
 
 	clean_dir(&output)
-}
-
-fn join_paths(paths: &[PathBuf]) -> String {
-	let sep = cp_sep();
-
-	paths
-		.iter()
-		.map(|path| path.display().to_string())
-		.collect::<Vec<_>>()
-		.join(sep)
-}
-
-fn join_classpath(parts: &[String]) -> String {
-	let sep = cp_sep();
-
-	parts
-		.iter()
-		.filter(|part| !part.is_empty())
-		.map(String::as_str)
-		.collect::<Vec<_>>()
-		.join(sep)
 }

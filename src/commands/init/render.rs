@@ -49,24 +49,19 @@ pub fn descriptor_config(
 	doc["paths"] = Item::Table(paths);
 
 	let mut lang = Table::new();
-	if let Some(main) = &desc.defaults.main {
-		lang["main"] = value(main.as_str());
+
+	for (key, val) in [
+		("main", desc.defaults.main.as_deref()),
+		("release", desc.defaults.release.as_deref()),
+		("output", desc.defaults.output.as_deref()),
+	] {
+		if let Some(val) = val {
+			lang[key] = value(val);
+		}
 	}
 
 	if !desc.exts.is_empty() {
 		lang["exts"] = value(string_array(&desc.exts));
-	}
-
-	if let Some(provider) = &desc.defaults.provider {
-		lang["provider"] = value(provider.as_str());
-	}
-
-	if let Some(release) = &desc.defaults.release {
-		lang["release"] = value(release.as_str());
-	}
-
-	if let Some(output) = &desc.defaults.output {
-		lang["output"] = value(output.as_str());
 	}
 
 	for detection in detections {
@@ -77,73 +72,51 @@ pub fn descriptor_config(
 		}
 	}
 
-	if let Some(build) = desc.cmds.get("build") {
-		lang["build"] = value(string_array(build));
+	for (toml, cmd) in [
+		("build", "build"),
+		("run", "run"),
+		("test-build", "test-build"),
+		("test", "test"),
+		("pak-build", "pak-build"),
+		("pak", "pak"),
+	] {
+		if let Some(cmd) = desc.cmds.get(cmd) {
+			lang[toml] = value(string_array(cmd));
+		}
 	}
 
-	if let Some(run) = desc.cmds.get("run") {
-		lang["run"] = value(string_array(run));
-	}
-
-	if let Some(test_build) = desc.cmds.get("test-build") {
-		lang["test-build"] = value(string_array(test_build));
-	}
-
-	if let Some(test) = desc.cmds.get("test") {
-		lang["test"] = value(string_array(test));
-	}
-
-	if let Some(output) = &desc.test.output {
-		lang["test-output"] = value(output.as_str());
-	}
-
-	if let Some(main) = &desc.test.main {
-		lang["test-main"] = value(main.as_str());
+	for (key, val) in [
+		("test-output", desc.test.output.as_deref()),
+		("test-main", desc.test.main.as_deref()),
+		("pak-output", desc.pak.output.as_deref()),
+		("pak-type", desc.pak.kind.as_deref()),
+	] {
+		if let Some(val) = val {
+			lang[key] = value(val);
+		}
 	}
 
 	if !desc.test.deps.is_empty() {
-		let mut deps = Table::new();
-
-		for (key, version) in &desc.test.deps {
-			deps[key.as_str()] = value(version.as_str());
-		}
-
-		lang["test-deps"] = Item::Table(deps);
-	}
-
-	if let Some(pak_build) = desc.cmds.get("pak-build") {
-		lang["pak-build"] = value(string_array(pak_build));
-	}
-
-	if let Some(pak) = desc.cmds.get("pak") {
-		lang["pak"] = value(string_array(pak));
-	}
-
-	if let Some(output) = &desc.pak.output {
-		lang["pak-output"] = value(output.as_str());
-	}
-
-	if let Some(kind) = &desc.pak.kind {
-		lang["pak-kind"] = value(kind.as_str());
+		lang["test-deps"] = Item::Table(string_table(&desc.test.deps));
 	}
 
 	doc["lang"] = Item::Table(lang);
 
 	if !desc.repos.is_empty() {
-		let mut repos = Table::new();
-
-		for (name, url) in &desc.repos {
-			repos[name.as_str()] = value(url.as_str());
-		}
-
-		doc["repos"] = Item::Table(repos);
-	}
-
-	if desc.defaults.provider.is_some() {
-		doc["deps"] = Item::Table(Table::new());
+		doc["repos"] = Item::Table(string_table(&desc.repos));
 	}
 
 	Ok(doc.to_string())
+}
+
+fn string_table(map: &std::collections::BTreeMap<String, String>) -> Table {
+	let mut table = Table::new();
+
+	for (key, val) in map {
+		table[key.as_str()] = value(val.as_str());
+	}
+
+	table
 }
 
 pub fn write_templates(root: &Path, desc: &LanguageDescriptor) -> Result<WriteReport> {
