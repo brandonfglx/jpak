@@ -31,9 +31,14 @@ pub enum Command {
 		#[arg(last = true, allow_hyphen_values = true)]
 		args: Vec<String>,
 	},
+	Test {
+		#[arg(last = true, allow_hyphen_values = true)]
+		args: Vec<String>,
+	},
 	Sync {
 		#[arg(long, short)]
 		force: bool,
 	},
+	Lint {},
 	Pak {},
 }

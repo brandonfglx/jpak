@@ -1,18 +1,39 @@
 use std::path::PathBuf;
 
+use anyhow::Result;
+
 use crate::project::Project;
 
 pub mod add;
 pub mod build;
 pub mod init;
+pub mod lint;
 pub mod pak;
 pub mod rm;
 pub mod run;
 pub mod sync;
+pub mod test;
+
+pub(crate) fn sync_artifacts(project: &Project, artifacts: &[PathBuf]) -> Result<Vec<PathBuf>> {
+	let mut artifacts = artifacts.to_vec();
+	artifacts.extend(test::framework_artifacts(project)?);
+	artifacts.sort();
+	artifacts.dedup();
+
+	Ok(artifacts)
+}
 
 // Attempts to sync the current project whenever possible - in here to share between add, rm, and sync commands
 pub(crate) fn sync(project: &Project, artifacts: &[PathBuf]) {
-	match crate::ide::auto_sync(project, artifacts) {
+	let artifacts = match sync_artifacts(project, artifacts) {
+		Ok(artifacts) => artifacts,
+		Err(error) => {
+			eprintln!("sync: warning: failed to resolve test dependencies: {error:#}");
+			return;
+		}
+	};
+
+	match crate::ide::auto_sync(project, &artifacts) {
 		Ok(Some(report)) if report.skipped => {
 			eprintln!(
 				"sync: warning: IDE syncing has been skipped - run `jpak sync --force` to attempt a resync"

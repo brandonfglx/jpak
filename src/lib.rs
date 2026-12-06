@@ -19,7 +19,9 @@ pub fn run() -> anyhow::Result<()> {
 		Command::Rm { name } => commands::rm::run(&name),
 		Command::Build {} => commands::build::run(),
 		Command::Run { args } => commands::run::run(&args),
+		Command::Test { args } => commands::test::run(&args),
 		Command::Sync { force } => commands::sync::run(force),
+		Command::Lint {} => commands::lint::run(),
 		Command::Pak {} => commands::pak::run(),
 	}
 }
