@@ -18,6 +18,10 @@ output = "{build}/tests"
 main = "org.junit.platform.console.ConsoleLauncher"
 deps = { "org.junit.platform:junit-platform-console-standalone" = "1.11.4" }
 
+[pak]
+output = "{build}/package"
+type = "app-image"
+
 [repos]
 central = "https://repo1.maven.org/maven2"
 
@@ -40,6 +44,24 @@ env-subdir = "bin"
 version-args = ["-version"]
 version-regex = 'version "([0-9]+)'
 required = true
+
+[[tools]]
+key = "archiver"
+names = ["jar"]
+env = ["JAVA_HOME"]
+env-subdir = "bin"
+version-args = ["--version"]
+version-regex = 'jar ([0-9]+)'
+version-major = true
+
+[[tools]]
+key = "packager"
+names = ["jpackage"]
+env = ["JAVA_HOME"]
+env-subdir = "bin"
+version-args = ["--version"]
+version-regex = '([0-9]+)'
+version-major = true
 
 [cmds]
 build = [
@@ -70,6 +92,23 @@ test = [
 	"--scan-class-path", "{test_output}",
 	"--disable-banner",
 ]
+pak-build = [
+	"{archiver}",
+	"--create",
+	"--file", "{pak_main_jar}",
+	"-C", "{output}",
+	".",
+]
+pak = [
+	"{packager}",
+	"--type", "{pak_type}",
+	"--input", "{pak_input}",
+	"--main-jar", "{pak_main_jar_name}",
+	"--main-class", "{main}",
+	"--name", "{pak_name}",
+	"--app-version", "{version}",
+	"--dest", "{pak_output}",
+]
 
 [[files]]
 path = "src/Main.java"
@@ -91,7 +130,7 @@ import org.junit.jupiter.api.Test;
 public class MainTest {
 	@Test
 	void test() {
-		
+
 	}
 }
 '''
