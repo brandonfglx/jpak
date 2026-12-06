@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
+use crate::commands::sync_artifacts;
 use crate::ide;
 use crate::lang::descriptor;
 use crate::lang::descriptor::LanguageDescriptor;
@@ -77,9 +78,17 @@ pub fn run(loc: &Path, lang: Option<String>, force: bool) -> Result<()> {
 	let mut ide_skipped = false;
 
 	if desc.as_ref().is_some_and(|desc| desc.ide.is_some()) {
-		match Project::load(root.clone())
-			.and_then(|project| ide::sync(&project, &[], false, ide::Conflict::Skip))
-		{
+		match Project::load(root.clone()).and_then(|project| {
+			let artifacts = match sync_artifacts(&project, &[]) {
+				Ok(artifacts) => artifacts,
+				Err(error) => {
+					eprintln!("init: warning: failed to resolve test dependencies: {error:#}");
+					Vec::new()
+				}
+			};
+
+			ide::sync(&project, &artifacts, false, ide::Conflict::Skip)
+		}) {
 			Ok(report) if report.skipped => {
 				ide_skipped = true;
 			}
