@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
+use crate::commands;
 use crate::deps::cache::Cache;
 use crate::lang::command;
 use crate::project::Project;
@@ -49,11 +50,13 @@ pub fn sync(
 	let libs = materialize(artifacts, &lib_dir)?;
 
 	let src = rel_path(project, &project.src())?;
+	let tests = rel_path(project, &project.tests())?;
 	let output = rel_output(project)?;
+	let test_output = rel_test_output(project)?;
 	let release = release(project);
 
 	let project_xml = render_project(&project.config().project.name);
-	let cp_xml = render_classpath(&src, &output, &libs);
+	let cp_xml = render_classpath(&src, &tests, &output, &test_output, &libs);
 	let prefs = render_prefs(release.as_deref());
 
 	let mut files = Vec::new();
@@ -202,7 +205,13 @@ fn render_project(name: &str) -> String {
 	)
 }
 
-fn render_classpath(src: &str, output: &str, libs: &[String]) -> String {
+fn render_classpath(
+	src: &str,
+	tests: &str,
+	output: &str,
+	test_output: &str,
+	libs: &[String],
+) -> String {
 	let mut text = String::new();
 
 	text.push_str(&format!(
@@ -216,6 +225,17 @@ fn render_classpath(src: &str, output: &str, libs: &[String]) -> String {
 		"\t<classpathentry kind=\"src\" path=\"{}\"/>\n",
 		xml_escape(src)
 	));
+
+	text.push_str(&format!(
+		"\t<classpathentry kind=\"src\" path=\"{}\" output=\"{}\">\n",
+		xml_escape(tests),
+		xml_escape(test_output)
+	));
+	text.push_str("\t\t<attributes>\n");
+	text.push_str("\t\t\t<attribute name=\"test\" value=\"true\"/>\n");
+	text.push_str("\t\t</attributes>\n");
+	text.push_str("\t</classpathentry>\n");
+
 	text.push_str(
 		"\t<classpathentry kind=\"con\" path=\"org.eclipse.jdt.launching.JRE_CONTAINER\"/>\n",
 	);
@@ -228,7 +248,7 @@ fn render_classpath(src: &str, output: &str, libs: &[String]) -> String {
 	}
 
 	text.push_str(&format!(
-		"\t<classpath kind=\"output\" path=\"{}\"/> \n",
+		"\t<classpathentry kind=\"output\" path=\"{}\"/> \n",
 		xml_escape(output)
 	));
 	text.push_str("</classpath>\n");
@@ -308,6 +328,22 @@ fn rel_output(project: &Project) -> Result<String> {
 
 	if rel.as_os_str().is_empty() {
 		bail!("rel_output: output directory must not be the project root");
+	}
+
+	Ok(slash_path(rel))
+}
+
+fn rel_test_output(project: &Project) -> Result<String> {
+	let output = commands::test::get_test_output(project)?;
+	let rel = output.strip_prefix(project.root()).with_context(|| {
+		format!(
+			"rel_test_output: test output directory is outside the project: {}",
+			output.display()
+		)
+	})?;
+
+	if rel.as_os_str().is_empty() {
+		bail!("rel_test_output: test output directory must not be the project root");
 	}
 
 	Ok(slash_path(rel))

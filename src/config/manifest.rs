@@ -42,6 +42,16 @@ pub struct LangConfig {
 	pub build: Option<Vec<String>>,
 	#[serde(default)]
 	pub run: Option<Vec<String>>,
+	#[serde(default)]
+	pub test: Option<Vec<String>>,
+	#[serde(default)]
+	pub test_build: Option<Vec<String>>,
+	#[serde(default)]
+	pub test_output: Option<String>,
+	#[serde(default)]
+	pub test_main: Option<String>,
+	#[serde(default)]
+	pub test_deps: BTreeMap<String, String>,
 	#[serde(flatten)]
 	pub vals: BTreeMap<String, toml::Value>,
 }

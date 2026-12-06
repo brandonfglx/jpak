@@ -85,6 +85,32 @@ pub fn descriptor_config(
 		lang["run"] = value(string_array(run));
 	}
 
+	if let Some(test_build) = desc.cmds.get("test-build") {
+		lang["test-build"] = value(string_array(test_build));
+	}
+
+	if let Some(test) = desc.cmds.get("test") {
+		lang["test"] = value(string_array(test));
+	}
+
+	if let Some(output) = &desc.test.output {
+		lang["test-output"] = value(output.as_str());
+	}
+
+	if let Some(main) = &desc.test.main {
+		lang["test-main"] = value(main.as_str());
+	}
+
+	if !desc.test.deps.is_empty() {
+		let mut deps = Table::new();
+
+		for (key, version) in &desc.test.deps {
+			deps[key.as_str()] = value(version.as_str());
+		}
+
+		lang["test-deps"] = Item::Table(deps);
+	}
+
 	doc["lang"] = Item::Table(lang);
 
 	if !desc.repos.is_empty() {

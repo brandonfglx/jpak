@@ -9,19 +9,23 @@ use walkdir::WalkDir;
 use crate::project::Project;
 
 pub fn sources(project: &Project) -> Result<Vec<PathBuf>> {
-	let exts = &project.config().lang.exts;
-	let src = project.src();
+	sources_at(project, &project.src())
+}
 
-	if exts.is_empty() || !src.is_dir() {
+pub fn test_sources(project: &Project) -> Result<Vec<PathBuf>> {
+	sources_at(project, &project.tests())
+}
+
+pub fn sources_at(project: &Project, dir: &Path) -> Result<Vec<PathBuf>> {
+	let exts = &project.config().lang.exts;
+
+	if exts.is_empty() || !dir.is_dir() {
 		return Ok(Vec::new());
 	}
 
 	let mut sources = Vec::new();
 
-	for entry in WalkDir::new(&src)
-		.into_iter()
-		.filter_map(|entry| entry.ok())
-	{
+	for entry in WalkDir::new(dir).into_iter().filter_map(|entry| entry.ok()) {
 		if !entry.file_type().is_file() {
 			continue;
 		}
@@ -41,12 +45,20 @@ pub fn sources(project: &Project) -> Result<Vec<PathBuf>> {
 }
 
 pub fn write_sources(project: &Project, sources: &[PathBuf]) -> Result<PathBuf> {
+	write_sources_at(project, "sources.txt", sources)
+}
+
+pub fn write_sources_at(
+	project: &Project,
+	file_name: &str,
+	sources: &[PathBuf],
+) -> Result<PathBuf> {
 	let build = project.build();
 
 	fs::create_dir_all(&build)
 		.with_context(|| format!("write_sources: failed to create: {}", build.display()))?;
 
-	let path = build.join("sources.txt");
+	let path = build.join(file_name);
 	let mut text = String::new();
 
 	for source in sources {
@@ -69,6 +81,10 @@ pub fn output_dir(project: &Project) -> Result<PathBuf> {
 		.and_then(|val| val.as_str())
 		.unwrap_or("{build}");
 
+	resolve_path(project, raw)
+}
+
+pub fn resolve_path(project: &Project, raw: &str) -> Result<PathBuf> {
 	let expanded = expand_str(raw, &base_variables(project))?;
 	let path = PathBuf::from(expanded);
 
@@ -190,6 +206,11 @@ fn base_variables(project: &Project) -> BTreeMap<String, String> {
 	vars.insert("src".to_string(), project.src().display().to_string());
 	vars.insert("tests".to_string(), project.tests().display().to_string());
 	vars.insert("build".to_string(), project.build().display().to_string());
+	vars.insert("name".to_string(), project.config().project.name.clone());
+	vars.insert(
+		"version".to_string(),
+		project.config().project.version.clone(),
+	);
 
 	vars
 }

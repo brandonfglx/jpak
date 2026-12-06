@@ -3,6 +3,17 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct TestDescriptor {
+	#[serde(default)]
+	pub output: Option<String>,
+	#[serde(default)]
+	pub main: Option<String>,
+	#[serde(default)]
+	pub deps: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct LanguageDescriptor {
@@ -14,6 +25,8 @@ pub struct LanguageDescriptor {
 	pub exts: Vec<String>,
 	#[serde(default)]
 	pub ide: Option<String>,
+	#[serde(default)]
+	pub test: TestDescriptor,
 	#[serde(default)]
 	pub defaults: DescriptorDefaults,
 	#[serde(default)]
