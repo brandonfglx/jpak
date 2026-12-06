@@ -13,6 +13,11 @@ provider = "maven"
 release = "21"
 output = "{build}/classes"
 
+[test]
+output = "{build}/tests"
+main = "org.junit.platform.console.ConsoleLauncher"
+deps = { "org.junit.platform:junit-platform-console-standalone" = "1.11.4" }
+
 [repos]
 central = "https://repo1.maven.org/maven2"
 
@@ -50,6 +55,21 @@ run = [
 	"-cp", "{run_classpath}",
 	"{main}",
 ]
+test-build = [
+	"{compiler}",
+	"--release", "{release}",
+	"-encoding", "UTF-8",
+	"-d", "{test_output}",
+	"-cp", "{test_build_classpath}",
+	"@{test_sources_file}",
+]
+test = [
+	"{runtime}",
+	"-cp", "{test_classpath}",
+	"{test_main}",
+	"--scan-class-path", "{test_output}",
+	"--disable-banner",
+]
 
 [[files]]
 path = "src/Main.java"
@@ -57,6 +77,21 @@ contents = '''
 public class Main {
 	public static void main(String[] args) {
 		System.out.println("Hello, World!");
+	}
+}
+'''
+
+[[files]]
+path = "tests/MainTest.java"
+contents = '''
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+
+public class MainTest {
+	@Test
+	void test() {
+		
 	}
 }
 '''
