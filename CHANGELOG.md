@@ -1,9 +1,18 @@
+# Release v0.0.3
+What's new:
+ - pak (actually implemented this time): packages the code into a binary or OS-specific package format - using jpackage
+ - test: specialized test directory to run tests with - relies on the language to have a testing framework (`jpak` does not provide a testing framework, only the harness that runs the testing code seperately from building)
+ - Minor performance improvements
+
+Caveats:
+ - Currently, there is no way to generate a "fat" JAR with all bundled dependencies since that would require unpacking all dependency JARs, transfering files, modifying manifests, and a lot of work compared to just using the OS installers where everything is already present
+
 # Release v0.0.2
 What's new:
  - IDE support for jpak by borrowing `.project`/`.classpath` design of Eclipse projects (stores dependencies as `.jar`s inside `lib/`)
 
 Caveats:
- - `test`, `pak`, and `lint` are not implemented
+ - `test` and `pak` do not function
 
 # Release v0.0.1
 What's new:
@@ -16,4 +25,4 @@ What's new:
 
 Caveats:
  - Java is the main language being developed, eventually there will be methods to add your own language with official support for other languages coming sometime in the future that needs to be implemented by the user
- - `test`, `lint`, and `pak` currently do not function
+ - `test` and `pak` currently do not function
