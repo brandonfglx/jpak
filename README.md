@@ -1,7 +1,7 @@
 <div align="center">
 	<h1>jpak</h1>
 	<picture>
-		<img src="./resources/demo/demo.png" alt="jpak demo">
+		<img src="./resources/demo/demo.gif" alt="jpak demo">
 	</picture>
 	<h3>A simple dependency and project manager for Java (or any other language)</h3>
 </div>
@@ -13,7 +13,8 @@
 1. Download the latest release for your operating system [here.](https://github.com/brandonfglx/jpak/releases/latest)
 2. Extract the `jpak` binary from the downloaded archive file
 3. Optional: place your `jpak` with your other executables and add it to your `PATH`
-4. Initialize a `jpak` project: `jpak init [PATH]`
+4. macOS only: remove quarantine from binary: `xattr -d com.apple.quarantine jpak`
+5. Initialize a `jpak` project: `jpak init [PATH]`
 
 Hooray! Now you have your very first `jpak` project. Most of the project configurations are stored inside the `project.toml` file, including information about your project: name, release version, etc. A [`git`](https://git-scm.com/) repository is **NOT** initialized for you, however a `.gitignore` file is included. Use the features below to customize your project.
 
