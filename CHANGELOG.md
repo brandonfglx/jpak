@@ -1,3 +1,7 @@
+# Release v0.0.4
+What's new:
+ - update: jpak can now update itself when `jpak update` is called. It first compares the current version with the latest release on GitHub and asks the user whether it should continue the update (if it exists). Then, `jpak` will replace itself and complete the update process.
+
 # Release v0.0.3
 What's new:
  - pak (actually implemented this time): packages the code into a binary or OS-specific package format - using jpackage

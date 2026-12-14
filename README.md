@@ -26,6 +26,7 @@ Hooray! Now you have your very first `jpak` project. Most of the project configu
  - run: runs the project at the start point/file specified in `project.toml`
  - test: runs the project's tests located in the test folder specified in `project.toml`
  - pak: packages binaries into archives or utilize an external program to generate release binaries
+ - update: updates `jpak` itself to the latest GitHub release (`--check` for dry-run, `-y` skips the confirmation prompt)
 
 # `jpak` Project Structure
 ```
