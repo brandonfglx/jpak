@@ -379,6 +379,7 @@ fn staging_path(exe: &Path, pid: u32) -> Result<PathBuf> {
 	})
 }
 
+#[cfg(not(windows))]
 fn is_plain_binary_path(path: &Path, name: &str) -> bool {
 	let mut count = 0;
 
