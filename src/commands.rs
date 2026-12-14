@@ -12,6 +12,7 @@ pub mod rm;
 pub mod run;
 pub mod sync;
 pub mod test;
+pub mod update;
 
 pub(crate) fn sync_artifacts(project: &Project, artifacts: &[PathBuf]) -> Result<Vec<PathBuf>> {
 	let mut artifacts = artifacts.to_vec();

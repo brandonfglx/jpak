@@ -40,4 +40,12 @@ pub enum Command {
 		force: bool,
 	},
 	Pak {},
+	Update {
+		/// Skip the confirmation prompt
+		#[arg(long, short)]
+		yes: bool,
+		/// Only check for a newer release, do not download or install it
+		#[arg(long)]
+		check: bool,
+	},
 }
