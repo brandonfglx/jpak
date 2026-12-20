@@ -1,0 +1,25 @@
+[project]
+name = "example"
+version = "0.0.1"
+lang = "java"
+
+[paths]
+src = "src"
+tests = "tests"
+build = "build"
+
+[lang]
+main = "Main"
+exts = ["java"]
+provider = "maven"
+release = "27"
+output = "{build}/classes"
+compiler = "/opt/homebrew/Cellar/openjdk/27.0.1.1/libexec/openjdk.jdk/Contents/Home/bin/javac"
+runtime = "/opt/homebrew/Cellar/openjdk/27.0.1.1/libexec/openjdk.jdk/Contents/Home/bin/java"
+build = ["{compiler}", "--release", "{release}", "-encoding", "UTF-8", "-d", "{output}", "-cp", "{classpath}", "@{sources_file}"]
+run = ["{runtime}", "-cp", "{run_classpath}", "{main}"]
+
+[repos]
+central = "https://repo1.maven.org/maven2"
+
+[deps]
