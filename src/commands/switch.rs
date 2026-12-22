@@ -196,7 +196,11 @@ fn apply(
 			.tools
 			.iter()
 			.filter_map(|key| desc.tools.iter().find(|tool| &tool.key == key))
-			.filter(|tool| !tool.required && !target.tools.contains_key(&tool.key))
+			.filter(|tool| {
+				tool.key != "native-image"
+					&& !tool.required
+					&& !target.tools.contains_key(&tool.key)
+			})
 			.filter_map(|tool| tool.names.first().cloned())
 			.collect();
 

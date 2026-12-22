@@ -266,10 +266,6 @@ pub fn probe_home(
 		}
 	}
 
-	if let Some(exe) = resolve_exe(home.join("bin").join("native-image")) {
-		tools.entry("native-image".to_string()).or_insert(exe);
-	}
-
 	let required: Vec<&str> = tool_descriptors(desc, switchable)
 		.iter()
 		.filter(|tool| tool.required)

@@ -168,7 +168,7 @@ fn print_summary(
 					None => println!("\t{:<10} {}", detect.key, detect.invoc),
 				}
 
-				if detect.path.is_none() {
+				if detect.path.is_none() && detect.required {
 					println!(
 						"\t\tWARNING: '{}' was not found - set in project.toml",
 						detect.key

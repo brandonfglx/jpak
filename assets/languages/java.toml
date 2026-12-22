@@ -63,11 +63,20 @@ version-args = ["--version"]
 version-regex = '([0-9]+)'
 version-major = true
 
+[[tools]]
+key = "native-image"
+names = ["native-image"]
+env = ["GRAALVM_HOME", "JAVA_HOME"]
+env-subdir = "bin"
+version-args = ["--version"]
+version-regex = '(?:GraalVM|native-image) ([0-9]+(?:\.[0-9]+)*)'
+version-major = true
+
 [[switchables]]
 id = "jdk"
 aliases = ["java"]
 display-name = "JDK"
-tools = ["compiler", "runtime", "archiver", "packager"]
+tools = ["compiler", "runtime", "archiver", "packager", "native-image"]
 home-env = ["JAVA_HOME", "GRAALVM_HOME"]
 selector-version-key = "jdk-version"
 selector-vendor-key = "jdk-vendor"
