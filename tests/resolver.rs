@@ -1,7 +1,11 @@
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, id as process_id};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use jpak::deps::lockfile::Lockfile;
 use jpak::deps::resolver::Resolver;
@@ -234,6 +238,137 @@ fn conflicting_transitive_version_warns_and_keeps_first_resolved() {
 		"losing version must not be locked: {:?}",
 		lockfile.pkgs
 	);
+
+	let _ = fs::remove_dir_all(&base);
+}
+
+fn serve_slow_jars() -> (String, Arc<Mutex<usize>>) {
+	let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+	let port = listener.local_addr().unwrap().port();
+	let max_concurrent = Arc::new(Mutex::new(0usize));
+	let current = Arc::new(Mutex::new(0usize));
+
+	std::thread::spawn({
+		let max_concurrent = Arc::clone(&max_concurrent);
+		let current = Arc::clone(&current);
+
+		move || {
+			for stream in listener.incoming() {
+				let Ok(mut stream) = stream else { continue };
+				let max_concurrent = Arc::clone(&max_concurrent);
+				let current = Arc::clone(&current);
+
+				std::thread::spawn(move || {
+					let mut request = Vec::new();
+					let mut buffer = [0u8; 1024];
+					loop {
+						match stream.read(&mut buffer) {
+							Ok(0) | Err(_) => break,
+							Ok(read) => {
+								request.extend_from_slice(&buffer[..read]);
+								if request.windows(4).any(|window| window == b"\r\n\r\n") {
+									break;
+								}
+							}
+						}
+					}
+
+					let text = String::from_utf8_lossy(&request);
+					let path = text
+						.split_whitespace()
+						.nth(1)
+						.unwrap_or_default()
+						.to_string();
+					let segments: Vec<&str> =
+						path.split('/').filter(|part| !part.is_empty()).collect();
+
+					let (status, body) = if path.ends_with(".jar") {
+						{
+							let mut current = current.lock().unwrap();
+							*current += 1;
+							let mut max = max_concurrent.lock().unwrap();
+							*max = (*max).max(*current);
+						}
+						std::thread::sleep(Duration::from_millis(250));
+						*current.lock().unwrap() -= 1;
+
+						("200 OK", "jar".to_string())
+					} else if path.ends_with(".pom") && segments.len() >= 4 {
+						let artifact = segments[segments.len() - 3];
+						let version = segments[segments.len() - 2];
+						(
+							"200 OK",
+							format!(
+								"<project><groupId>com.example</groupId><artifactId>{artifact}</artifactId><version>{version}</version></project>"
+							),
+						)
+					} else {
+						("404 Not Found", "missing".to_string())
+					};
+
+					let response = format!(
+						"HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+						body.len()
+					);
+					let _ = stream.write_all(response.as_bytes());
+					let _ = stream.flush();
+				});
+			}
+		}
+	});
+
+	(format!("http://127.0.0.1:{port}"), max_concurrent)
+}
+
+#[test]
+fn resolve_downloads_artifacts_concurrently() {
+	let base = temp_root("parallel-downloads");
+	let project_root = base.join("project");
+	let cache_root = base.join("cache");
+	fs::create_dir_all(&project_root).unwrap();
+
+	let (repo, max_concurrent) = serve_slow_jars();
+	fs::write(
+		project_root.join("project.toml"),
+		format!("[project]\nname = \"demo\"\nlang = \"custom\"\n\n[repos]\ncentral = \"{repo}\"\n"),
+	)
+	.unwrap();
+
+	let project = Project::load(&project_root).unwrap();
+
+	unsafe {
+		std::env::set_var("JPAK_CACHE", &cache_root);
+	}
+	let mut resolver = Resolver::new(&project).unwrap();
+	unsafe {
+		std::env::remove_var("JPAK_CACHE");
+	}
+
+	let direct: BTreeMap<String, String> = (0..6)
+		.map(|index| (format!("com.example:leaf{index}"), "1.0".to_string()))
+		.collect();
+	let resolution = resolver.resolve(&direct).unwrap();
+
+	assert_eq!(resolution.artifacts.len(), 6);
+	assert_eq!(resolution.lockfile.pkgs.len(), 6);
+	assert!(
+		resolution
+			.lockfile
+			.pkgs
+			.iter()
+			.all(|pkg| pkg.checksum.is_some())
+	);
+
+	let parallelism = std::thread::available_parallelism()
+		.map(|count| count.get())
+		.unwrap_or(1);
+	if parallelism > 1 {
+		assert!(
+			*max_concurrent.lock().unwrap() >= 2,
+			"jar downloads must overlap, max concurrent = {}",
+			max_concurrent.lock().unwrap()
+		);
+	}
 
 	let _ = fs::remove_dir_all(&base);
 }

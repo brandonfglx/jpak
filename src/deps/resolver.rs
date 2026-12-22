@@ -3,7 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 
 use crate::deps::cache::Cache;
 use crate::deps::coordinate::Coordinate;
@@ -49,6 +49,26 @@ struct Selected {
 	coord: Coordinate,
 	effective: Arc<EffectivePom>,
 	deps: Vec<String>,
+}
+
+struct DownloadJob {
+	coord: Coordinate,
+	ext: &'static str,
+	deps: Vec<String>,
+}
+
+struct Downloaded {
+	path: PathBuf,
+	src: String,
+	checksum: String,
+}
+
+struct RestoreItem {
+	coord: Coordinate,
+	ext: &'static str,
+	src: Option<String>,
+	expected: String,
+	path: PathBuf,
 }
 
 #[derive(Debug, Clone)]
@@ -253,36 +273,49 @@ impl Resolver {
 			);
 		}
 
+		let keys: Vec<String> = selected.keys().cloned().collect();
+		let mut jobs = Vec::with_capacity(keys.len());
+
+		for key in &keys {
+			let selected = selected.get(key).expect("resolve: selected key");
+			jobs.push(DownloadJob {
+				coord: selected.coord.clone(),
+				ext: if selected.effective.pkg == "pom" {
+					"pom"
+				} else {
+					"jar"
+				},
+				deps: selected.deps.clone(),
+			});
+		}
+
+		let downloaded = parallel_map(&jobs, |job| {
+			let (path, src) = self.ensure(&job.coord, job.ext)?;
+			let checksum = Cache::sha256(&path)?;
+			Ok(Downloaded {
+				path,
+				src,
+				checksum,
+			})
+		})?;
+
 		let mut artifacts = Vec::new();
 		let mut pkgs = Vec::new();
-		let keys: Vec<String> = selected.keys().cloned().collect();
 
-		for key in keys {
-			let selected = selected.get(&key).expect("resolve: selected key");
-			let coord = &selected.coord;
-			let version = coord.require_version()?.to_string();
-			let ext = if selected.effective.pkg == "pom" {
-				"pom"
-			} else {
-				"jar"
-			};
-			let (path, src) = self.ensure(coord, ext)?;
-
-			if ext == "jar" {
-				artifacts.push(path.clone());
+		for (job, downloaded) in jobs.iter().zip(downloaded) {
+			if job.ext == "jar" {
+				artifacts.push(downloaded.path.clone());
 			}
 
-			let checksum = Cache::sha256(&path)?;
-			let mut deps = selected.deps.clone();
-
+			let mut deps = job.deps.clone();
 			deps.sort();
 			deps.dedup();
 
 			pkgs.push(LockedPackage {
-				name: coord.key(),
-				version,
-				src: Some(src),
-				checksum: Some(checksum),
+				name: job.coord.key(),
+				version: job.coord.require_version()?.to_string(),
+				src: Some(downloaded.src),
+				checksum: Some(downloaded.checksum),
 				deps,
 			});
 		}
@@ -301,7 +334,7 @@ impl Resolver {
 	}
 
 	pub fn restore(&mut self, lockfile: &Lockfile) -> Result<Resolution> {
-		let mut artifacts = Vec::new();
+		let mut items = Vec::with_capacity(lockfile.pkgs.len());
 
 		for pkg in &lockfile.pkgs {
 			let coord = Coordinate::parse(&format!("{}:{}", pkg.name, pkg.version))?;
@@ -314,10 +347,31 @@ impl Resolver {
 			let expected = pkg
 				.checksum
 				.as_deref()
-				.context("restore: missing checksum")?;
-			let path = self.locate_verified(&coord, ext, pkg.src.as_deref(), expected)?;
+				.context("restore: missing checksum")?
+				.to_string();
+			let path = self.locate(&coord, ext, pkg.src.as_deref())?;
 
-			if ext == "jar" {
+			items.push(RestoreItem {
+				coord,
+				ext,
+				src: pkg.src.clone(),
+				expected,
+				path,
+			});
+		}
+
+		let actuals = parallel_map(&items, |item| Cache::sha256(&item.path))?;
+
+		let mut artifacts = Vec::new();
+
+		for (item, actual) in items.iter().zip(&actuals) {
+			let path = if actual.eq_ignore_ascii_case(&item.expected) {
+				item.path.clone()
+			} else {
+				self.locate_verified(&item.coord, item.ext, item.src.as_deref(), &item.expected)?
+			};
+
+			if item.ext == "jar" {
 				artifacts.push(path);
 			}
 		}
@@ -595,6 +649,42 @@ impl Resolver {
 
 		bail!("ensure: failed to fetch: {} ({})", coord, errors.join("; "))
 	}
+}
+
+fn parallel_map<T: Sync, R: Send>(
+	items: &[T],
+	f: impl Fn(&T) -> Result<R> + Sync,
+) -> Result<Vec<R>> {
+	if items.is_empty() {
+		return Ok(Vec::new());
+	}
+
+	let workers = std::thread::available_parallelism()
+		.map(|count| count.get())
+		.unwrap_or(4)
+		.clamp(1, 8);
+	let mut results = Vec::with_capacity(items.len());
+
+	for chunk in items.chunks(workers) {
+		let chunk_results: Vec<Result<R>> = std::thread::scope(|scope| {
+			let handles: Vec<_> = chunk.iter().map(|item| scope.spawn(|| f(item))).collect();
+
+			handles
+				.into_iter()
+				.map(|handle| {
+					handle
+						.join()
+						.unwrap_or_else(|_| Err(anyhow!("parallel worker panicked")))
+				})
+				.collect()
+		});
+
+		for result in chunk_results {
+			results.push(result?);
+		}
+	}
+
+	Ok(results)
 }
 
 impl From<&Dependency> for ManagedDependency {
