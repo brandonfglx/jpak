@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use crate::commands::build;
 use crate::lang::command;
 use crate::lang::descriptor::{self, LanguageDescriptor, PakDescriptor};
+use crate::lang::toolchain;
 use crate::project::{PROJECT_CONFIG, Project};
 use crate::utils::fs::{clean_dir, normalize};
 
@@ -86,7 +87,11 @@ pub fn pak(project: &Project) -> Result<()> {
 	}
 
 	for key in ["archiver", "packager"] {
-		if let Some(tool) = tool(project, desc.as_ref(), key) {
+		if vars.contains_key(key) {
+			continue;
+		}
+
+		if let Some(tool) = tool(project, desc.as_ref(), key)? {
 			vars.insert(key.to_string(), tool);
 		}
 	}
@@ -127,7 +132,7 @@ fn pak_output(project: &Project, pak: Option<&PakDescriptor>) -> Result<PathBuf>
 	command::resolve_path(project, raw)
 }
 
-fn tool(project: &Project, desc: Option<&LanguageDescriptor>, key: &str) -> Option<String> {
+fn tool(project: &Project, desc: Option<&LanguageDescriptor>, key: &str) -> Result<Option<String>> {
 	if let Some(val) = project
 		.config()
 		.lang
@@ -138,17 +143,48 @@ fn tool(project: &Project, desc: Option<&LanguageDescriptor>, key: &str) -> Opti
 		let val = val.trim();
 
 		if !val.is_empty() {
-			return Some(val.to_string());
+			return Ok(Some(val.to_string()));
 		}
 	}
 
-	desc?
+	let Some(desc) = desc else {
+		return Ok(None);
+	};
+
+	if let Some(switchable) = desc
+		.switchables
+		.iter()
+		.find(|switchable| switchable.tools.iter().any(|tool| tool == key))
+	{
+		if let Some(installation) = toolchain::resolve_for_project(project, desc, switchable)? {
+			if let Some(path) = installation.tools.get(key) {
+				return Ok(Some(path.display().to_string()));
+			}
+
+			let name = desc
+				.tools
+				.iter()
+				.find(|tool| tool.key == key)
+				.and_then(|tool| tool.names.first())
+				.map(String::as_str)
+				.unwrap_or(key);
+
+			bail!(
+				"pak: selected {} {} has no '{}' ({})",
+				switchable.id,
+				installation.home.display(),
+				name,
+				key
+			);
+		}
+	}
+
+	Ok(desc
 		.tools
 		.iter()
-		.find(|tool| tool.key == key)?
-		.names
-		.first()
-		.cloned()
+		.find(|tool| tool.key == key)
+		.and_then(|tool| tool.names.first())
+		.cloned())
 }
 
 fn copy_artifacts(artifacts: &[PathBuf], input: &Path) -> Result<()> {

@@ -6,6 +6,7 @@ use toml_edit::{Array, DocumentMut, Item, Table, value};
 
 use crate::lang::descriptor::LanguageDescriptor;
 use crate::lang::detect::Detection;
+use crate::lang::toolchain;
 use crate::project::PROJECT_CONFIG;
 
 pub const DEFAULT_VERSION: &str = "0.0.1";
@@ -64,11 +65,48 @@ pub fn descriptor_config(
 		lang["exts"] = value(string_array(&desc.exts));
 	}
 
+	let switchable_tools: Vec<&String> = desc
+		.switchables
+		.iter()
+		.flat_map(|switchable| switchable.tools.iter())
+		.collect();
+
 	for detection in detections {
-		lang[detection.key.as_str()] = value(detection.invoc.as_str());
+		if !switchable_tools.contains(&&detection.key) {
+			lang[detection.key.as_str()] = value(detection.invoc.as_str());
+		}
 
 		if let (Some(key), Some(version)) = (&detection.version_key, &detection.version) {
 			lang[key.as_str()] = value(version.as_str());
+		}
+	}
+
+	for switchable in &desc.switchables {
+		let Some(first) = switchable.tools.first() else {
+			continue;
+		};
+		let Some(home) = detections
+			.iter()
+			.find(|detection| &detection.key == first)
+			.and_then(|detection| detection.home.as_deref())
+		else {
+			continue;
+		};
+		let Some(installation) = toolchain::from_home(desc, switchable, home)? else {
+			continue;
+		};
+		let Some(major) = installation.java_major else {
+			continue;
+		};
+
+		if let Some(key) = &switchable.selector_version_key {
+			lang[key.as_str()] = value(major.to_string());
+		}
+
+		if let (Some(key), Some(vendor_id)) =
+			(&switchable.selector_vendor_key, &installation.vendor_id)
+		{
+			lang[key.as_str()] = value(vendor_id.as_str());
 		}
 	}
 

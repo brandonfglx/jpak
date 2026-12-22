@@ -137,6 +137,8 @@ pub fn variables(
 	vars.insert("classpath".to_string(), classpath.to_string());
 	vars.insert("run_classpath".to_string(), run_cp);
 
+	crate::lang::toolchain::apply_selector_vars(project, &mut vars)?;
+
 	Ok(vars)
 }
 

@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
-use crate::lang::descriptor::{LanguageDescriptor, SwitchableDescriptor};
+use crate::lang::descriptor::{self, LanguageDescriptor, SwitchableDescriptor};
 use crate::lang::detect::{find_all_on_path, is_exe, probe_version, resolve_exe};
+use crate::project::Project;
 
 #[derive(Debug, Clone)]
 pub struct Installation {
@@ -123,6 +124,128 @@ pub fn resolve_selector(
 	}
 
 	matches.first().map(|installation| (*installation).clone())
+}
+
+pub fn resolve_for_project(
+	project: &Project,
+	desc: &LanguageDescriptor,
+	switchable: &SwitchableDescriptor,
+) -> Result<Option<Installation>> {
+	let Some((major, vendor_id)) = selector_for_project(project, switchable) else {
+		return Ok(None);
+	};
+	let installations = discover(desc, switchable)?;
+	let java_home = switchable
+		.home_env
+		.first()
+		.and_then(|name| env::var_os(name))
+		.map(PathBuf::from);
+
+	if let Some(installation) = resolve_selector(
+		&installations,
+		major,
+		vendor_id.as_deref(),
+		java_home.as_deref(),
+	) {
+		return Ok(Some(installation));
+	}
+
+	let mut sources: Vec<String> = installations
+		.iter()
+		.map(|installation| installation.source.clone())
+		.collect();
+	sources.sort();
+	sources.dedup();
+
+	anyhow::bail!(
+		"resolve: no {} {} installation found on this machine (searched: {}); run `jpak switch {}` to list available installations",
+		vendor_id.as_deref().unwrap_or(""),
+		major,
+		if sources.is_empty() {
+			switchable.home_env.join(", ")
+		} else {
+			sources.join(", ")
+		},
+		switchable.id
+	)
+}
+
+pub fn apply_selector_vars(project: &Project, vars: &mut BTreeMap<String, String>) -> Result<()> {
+	let Some(desc) = descriptor::find(&project.config().project.lang)? else {
+		return Ok(());
+	};
+
+	for switchable in &desc.switchables {
+		let resolved = resolve_for_project(project, &desc, switchable)?;
+		let vendor_id = switchable
+			.selector_vendor_key
+			.as_deref()
+			.and_then(|key| lang_string(project, key));
+
+		if let (Some(resolved), Some(vendor_id)) = (&resolved, &vendor_id) {
+			if resolved.vendor_id.as_deref() != Some(vendor_id.as_str()) {
+				eprintln!(
+					"warning: preferred {} vendor '{}' not available; using {}",
+					switchable.id,
+					vendor_id,
+					resolved.home.display()
+				);
+			}
+		}
+
+		for tool in &switchable.tools {
+			if lang_string(project, tool).is_some() {
+				continue;
+			}
+
+			let resolved_tool = resolved
+				.as_ref()
+				.and_then(|installation| installation.tools.get(tool));
+
+			if let Some(path) = resolved_tool {
+				vars.insert(tool.clone(), path.display().to_string());
+				continue;
+			}
+
+			vars.remove(tool);
+
+			if resolved.is_none() {
+				if let Some(name) = desc
+					.tools
+					.iter()
+					.find(|descriptor| &descriptor.key == tool)
+					.and_then(|descriptor| descriptor.names.first())
+				{
+					vars.insert(tool.clone(), name.clone());
+				}
+			}
+		}
+	}
+
+	Ok(())
+}
+
+pub fn selector_for_project(
+	project: &Project,
+	switchable: &SwitchableDescriptor,
+) -> Option<(u32, Option<String>)> {
+	let key = switchable.selector_version_key.as_deref()?;
+	let version = lang_string(project, key)?;
+	let major = major_from_version(&version)?;
+	let vendor_id = switchable
+		.selector_vendor_key
+		.as_deref()
+		.and_then(|key| lang_string(project, key));
+
+	Some((major, vendor_id))
+}
+
+pub fn lang_string(project: &Project, key: &str) -> Option<String> {
+	match project.config().lang.vals.get(key) {
+		Some(toml::Value::String(val)) => Some(val.clone()),
+		Some(toml::Value::Integer(val)) => Some(val.to_string()),
+		_ => None,
+	}
 }
 
 pub fn probe_home(

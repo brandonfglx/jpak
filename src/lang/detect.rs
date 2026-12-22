@@ -12,6 +12,7 @@ pub struct Detection {
 	pub key: String,
 	pub invoc: String,
 	pub path: Option<PathBuf>,
+	pub home: Option<PathBuf>,
 	pub version: Option<String>,
 	pub version_key: Option<String>,
 	pub required: bool,
@@ -20,6 +21,18 @@ pub struct Detection {
 pub struct Candidate {
 	path: PathBuf,
 	invoc: String,
+}
+
+fn home_from_exe(exe: &Path) -> PathBuf {
+	let Some(parent) = exe.parent() else {
+		return exe.to_path_buf();
+	};
+
+	if parent.file_name().is_some_and(|name| name == "bin") {
+		parent.parent().unwrap_or(parent).to_path_buf()
+	} else {
+		parent.to_path_buf()
+	}
 }
 
 pub fn detect_all(desc: &LanguageDescriptor) -> Result<Vec<Detection>> {
@@ -37,7 +50,8 @@ pub fn detect_tool(tool: &ToolDescriptor) -> Result<Detection> {
 		return Ok(Detection {
 			key: tool.key.clone(),
 			invoc: candidate.invoc,
-			path: Some(candidate.path),
+			path: Some(candidate.path.clone()),
+			home: Some(home_from_exe(&candidate.path)),
 			version,
 			version_key: tool.version_key.clone(),
 			required: tool.required,
@@ -48,6 +62,7 @@ pub fn detect_tool(tool: &ToolDescriptor) -> Result<Detection> {
 		key: tool.key.clone(),
 		invoc: tool.names[0].clone(),
 		path: None,
+		home: None,
 		version: None,
 		version_key: tool.version_key.clone(),
 		required: tool.required,

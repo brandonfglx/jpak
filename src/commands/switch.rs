@@ -385,24 +385,20 @@ fn current_installation(
 	switchable: &SwitchableDescriptor,
 	installations: &[Installation],
 ) -> Option<Installation> {
-	if let Some(key) = &switchable.selector_version_key {
-		if let Some(version) = lang_string(project, key) {
-			if let Some(major) = toolchain::major_from_version(&version) {
-				let vendor = switchable
-					.selector_vendor_key
-					.as_deref()
-					.and_then(|key| lang_string(project, key));
-				let java_home = env::var_os("JAVA_HOME").map(PathBuf::from);
+	if let Some((major, vendor_id)) = toolchain::selector_for_project(project, switchable) {
+		let java_home = switchable
+			.home_env
+			.first()
+			.and_then(|name| env::var_os(name))
+			.map(PathBuf::from);
 
-				if let Some(installation) = toolchain::resolve_selector(
-					installations,
-					major,
-					vendor.as_deref(),
-					java_home.as_deref(),
-				) {
-					return Some(installation);
-				}
-			}
+		if let Some(installation) = toolchain::resolve_selector(
+			installations,
+			major,
+			vendor_id.as_deref(),
+			java_home.as_deref(),
+		) {
+			return Some(installation);
 		}
 	}
 
