@@ -1,3 +1,16 @@
+# Release v0.1.0
+What's new:
+ - `project.toml` overhaul: SDKs are now determined at runtime instead of being statically linked inside project.toml (if version is compliant)
+ - Added `switch`: opinionated command to switch attributes (depends on the project's language)
+ - GraalVM support: added GraalVM support under a new packaging option (native-image) under `pak`
+ - Remove duplication of tooling (backend improvements)
+ - CLI is now more explicit when inputting invalid inputs
+ - Downloading dependencies are now parallelized
+ - `jpak` now considers incremental builds by comparing SHA-256 hashes and fingerprints
+ - CLI now has more options (such as --verbose, --quiet, etc.) for most commands
+ - Updated CI to run checks
+ - General performance improvements
+
 # Release v0.0.4
 What's new:
  - update: jpak can now update itself when `jpak update` is called. It first compares the current version with the latest release on GitHub and asks the user whether it should continue the update (if it exists). Then, `jpak` will replace itself and complete the update process.

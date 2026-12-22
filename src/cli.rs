@@ -4,7 +4,7 @@ use std::path::PathBuf;
 #[command(
 	name = "jpak",
 	version,
-	about = "A simple dependency and project manager for Java (or any other language)",
+	about = "A simple dependency and project manager for Java (or any other language)"
 )]
 pub struct Cli {
 	#[arg(
