@@ -120,7 +120,7 @@ impl Resolver {
 			};
 			let url = format!("{}/{}", repo_url.trim_end_matches('/'), rel);
 
-			match Cache::fetch_text(&url) {
+			match self.cache.fetch_text(&url) {
 				Ok(xml) => match metadata::latest(&xml) {
 					Ok(ver) => {
 						self.metadata.insert(key.clone(), ver.clone());
@@ -296,16 +296,11 @@ impl Resolver {
 			} else {
 				"jar"
 			};
-			let path = self.locate(&coord, ext, pkg.src.as_deref())?;
 			let expected = pkg
 				.checksum
 				.as_deref()
 				.context("restore: missing checksum")?;
-			let actual = Cache::sha256(&path)?;
-
-			if !actual.eq_ignore_ascii_case(expected) {
-				bail!("restore: checksum mismatch: {} ({})", coord, path.display());
-			}
+			let path = self.locate_verified(&coord, ext, pkg.src.as_deref(), expected)?;
 
 			if ext == "jar" {
 				artifacts.push(path);
@@ -316,6 +311,39 @@ impl Resolver {
 			lockfile: lockfile.clone(),
 			artifacts,
 		})
+	}
+
+	fn locate_verified(
+		&self,
+		coord: &Coordinate,
+		ext: &str,
+		src: Option<&str>,
+		expected: &str,
+	) -> Result<PathBuf> {
+		let path = self.locate(coord, ext, src)?;
+
+		if Cache::sha256(&path)?.eq_ignore_ascii_case(expected) {
+			return Ok(path);
+		}
+
+		eprintln!(
+			"restore: warning: checksum mismatch for {coord} at {}; evicting and re-downloading",
+			path.display()
+		);
+		self.cache.evict(&path)?;
+
+		let path = self.locate(coord, ext, src)?;
+
+		if Cache::sha256(&path)?.eq_ignore_ascii_case(expected) {
+			return Ok(path);
+		}
+
+		let _ = self.cache.evict(&path);
+		bail!(
+			"restore: checksum mismatch after re-download: {} ({})",
+			coord,
+			path.display()
+		)
 	}
 
 	fn locate(&self, coord: &Coordinate, ext: &str, src: Option<&str>) -> Result<PathBuf> {
