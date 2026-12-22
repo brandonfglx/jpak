@@ -113,7 +113,7 @@ pub fn run(loc: &Path, lang: Option<String>, force: bool) -> Result<()> {
 		&root,
 		&name,
 		lang.as_deref(),
-		desc.as_ref(),
+		desc.as_deref(),
 		&detects,
 		&written,
 		gitignore_checked,

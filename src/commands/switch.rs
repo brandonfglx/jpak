@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::env;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -8,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use crate::config::edit;
 use crate::lang::descriptor::{LanguageDescriptor, SwitchableDescriptor};
 use crate::lang::detect::find_on_path;
-use crate::lang::toolchain::{self, Installation};
+use crate::lang::toolchain::{self, Installation, canonical, home_from_exe, lang_string};
 use crate::project::{PROJECT_CONFIG, Project};
 
 pub fn run(attribute: &str, value: Option<&str>) -> Result<()> {
@@ -428,14 +427,6 @@ fn release_key(desc: &LanguageDescriptor, switchable: &SwitchableDescriptor) -> 
 		.and_then(|tool| tool.version_key.clone())
 }
 
-fn lang_string(project: &Project, key: &str) -> Option<String> {
-	match project.config().lang.vals.get(key) {
-		Some(toml::Value::String(val)) => Some(val.clone()),
-		Some(toml::Value::Integer(val)) => Some(val.to_string()),
-		_ => None,
-	}
-}
-
 fn legacy_summary(project: &Project) -> String {
 	project
 		.config()
@@ -482,20 +473,4 @@ fn format_all(installations: &[Installation]) -> String {
 		.map(|installation| format!("  {}", format_installation(installation)))
 		.collect::<Vec<_>>()
 		.join("\n")
-}
-
-fn canonical(path: &Path) -> PathBuf {
-	fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
-}
-
-fn home_from_exe(exe: &Path) -> PathBuf {
-	let Some(parent) = exe.parent() else {
-		return exe.to_path_buf();
-	};
-
-	if parent.file_name().is_some_and(|name| name == "bin") {
-		parent.parent().unwrap_or(parent).to_path_buf()
-	} else {
-		parent.to_path_buf()
-	}
 }

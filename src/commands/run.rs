@@ -9,7 +9,7 @@ pub fn run(args: &[String]) -> Result<()> {
 	let lang = &project.config().lang;
 	let desc = command::descriptor(&project)?;
 
-	let Some(template) = command::template(lang.run.as_deref(), desc.as_ref(), "run") else {
+	let Some(template) = command::template(lang.run.as_deref(), desc.as_deref(), "run") else {
 		bail!("run: lang is not configured in {}", PROJECT_CONFIG);
 	};
 

@@ -2,10 +2,11 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use regex::Regex;
 
 use crate::lang::descriptor::{LanguageDescriptor, ToolDescriptor};
+use crate::lang::toolchain::home_from_exe;
 
 #[derive(Debug, Clone)]
 pub struct Detection {
@@ -23,18 +24,6 @@ pub struct Candidate {
 	invoc: String,
 }
 
-fn home_from_exe(exe: &Path) -> PathBuf {
-	let Some(parent) = exe.parent() else {
-		return exe.to_path_buf();
-	};
-
-	if parent.file_name().is_some_and(|name| name == "bin") {
-		parent.parent().unwrap_or(parent).to_path_buf()
-	} else {
-		parent.to_path_buf()
-	}
-}
-
 pub fn detect_all(desc: &LanguageDescriptor) -> Result<Vec<Detection>> {
 	desc.tools.iter().map(detect_tool).collect()
 }
@@ -44,7 +33,7 @@ pub fn detect_tool(tool: &ToolDescriptor) -> Result<Detection> {
 		bail!("detect_tool: tool {} has no name", tool.key);
 	}
 
-	if let Some(candidate) = candidates(tool).into_iter().next() {
+	if let Some(candidate) = first_candidate(tool) {
 		let version = read_version(&candidate.path, tool)?;
 
 		return Ok(Detection {
@@ -69,7 +58,39 @@ pub fn detect_tool(tool: &ToolDescriptor) -> Result<Detection> {
 	})
 }
 
+fn first_candidate(tool: &ToolDescriptor) -> Option<Candidate> {
+	if let Some(candidate) = env_candidates(tool).into_iter().next() {
+		return Some(candidate);
+	}
+
+	for name in &tool.names {
+		if let Some(path) = find_on_path(name) {
+			return Some(Candidate {
+				invoc: name.clone(),
+				path,
+			});
+		}
+	}
+
+	None
+}
+
 pub fn candidates(tool: &ToolDescriptor) -> Vec<Candidate> {
+	let mut candidates = env_candidates(tool);
+
+	for name in &tool.names {
+		if let Some(path) = find_on_path(name) {
+			candidates.push(Candidate {
+				invoc: name.clone(),
+				path,
+			});
+		}
+	}
+
+	candidates
+}
+
+fn env_candidates(tool: &ToolDescriptor) -> Vec<Candidate> {
 	let mut candidates = Vec::new();
 
 	for env in &tool.env {
@@ -96,15 +117,6 @@ pub fn candidates(tool: &ToolDescriptor) -> Vec<Candidate> {
 					});
 				}
 			}
-		}
-	}
-
-	for name in &tool.names {
-		if let Some(path) = find_on_path(name) {
-			candidates.push(Candidate {
-				invoc: name.clone(),
-				path,
-			});
 		}
 	}
 
@@ -179,19 +191,24 @@ pub(crate) fn is_exe(path: &Path) -> bool {
 }
 
 fn read_version(path: &Path, tool: &ToolDescriptor) -> Result<Option<String>> {
-	let Some(pattern) = &tool.version_regex else {
-		return Ok(None);
-	};
-
-	probe_version(path, &tool.version_args, pattern, tool.version_major)
+	probe_version(
+		path,
+		&tool.version_args,
+		tool.version_regex_compiled.as_ref(),
+		tool.version_major,
+	)
 }
 
 pub(crate) fn probe_version(
 	path: &Path,
 	args: &[String],
-	pattern: &str,
+	regex: Option<&Regex>,
 	major: bool,
 ) -> Result<Option<String>> {
+	let Some(regex) = regex else {
+		return Ok(None);
+	};
+
 	if args.is_empty() {
 		return Ok(None);
 	}
@@ -202,9 +219,6 @@ pub(crate) fn probe_version(
 
 	let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
 	text.push_str(&String::from_utf8_lossy(&output.stderr));
-
-	let regex = Regex::new(pattern)
-		.with_context(|| format!("probe_version: invalid version regex: {}", pattern))?;
 
 	let Some(captures) = regex.captures(&text) else {
 		return Ok(None);

@@ -38,7 +38,7 @@ pub fn resolve(project: &Project) -> Result<Resolution> {
 pub fn build(project: &Project) -> Result<Output> {
 	let lang = &project.config().lang;
 	let desc = command::descriptor(project)?;
-	let Some(template) = command::template(lang.build.as_deref(), desc.as_ref(), "build") else {
+	let Some(template) = command::template(lang.build.as_deref(), desc.as_deref(), "build") else {
 		bail!("build: build is not configured in {}", PROJECT_CONFIG);
 	};
 

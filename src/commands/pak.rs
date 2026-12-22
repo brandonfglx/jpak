@@ -148,7 +148,7 @@ pub fn pak(project: &Project) -> Result<()> {
 			continue;
 		}
 
-		if let Some(tool) = tool(project, desc.as_ref(), key)? {
+		if let Some(tool) = tool(project, desc.as_deref(), key)? {
 			vars.insert(key.to_string(), tool);
 		}
 	}

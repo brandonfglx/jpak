@@ -53,21 +53,26 @@ pub fn discover(
 		}
 	}
 
-	let mut installations: Vec<Installation> = Vec::new();
+	let mut seen: Vec<PathBuf> = Vec::new();
+	let mut unique: Vec<(PathBuf, String)> = Vec::new();
 
 	for (home, source) in candidates {
+		let key = canonical(&home);
+
+		if seen.contains(&key) {
+			continue;
+		}
+
+		seen.push(key);
+		unique.push((home, source));
+	}
+
+	let mut installations: Vec<Installation> = Vec::new();
+
+	for (home, source) in unique {
 		let Some(installation) = probe_home(desc, switchable, &home, &source)? else {
 			continue;
 		};
-
-		let key = canonical(&installation.home);
-
-		if installations
-			.iter()
-			.any(|existing| canonical(&existing.home) == key)
-		{
-			continue;
-		}
 
 		installations.push(installation);
 	}
@@ -134,40 +139,53 @@ pub fn resolve_for_project(
 	let Some((major, vendor_id)) = selector_for_project(project, switchable) else {
 		return Ok(None);
 	};
-	let installations = discover(desc, switchable)?;
 	let java_home = switchable
 		.home_env
 		.first()
 		.and_then(|name| env::var_os(name))
 		.map(PathBuf::from);
-
-	if let Some(installation) = resolve_selector(
-		&installations,
+	let key = format!(
+		"{}:{}:{}:{}",
+		switchable.id,
 		major,
-		vendor_id.as_deref(),
-		java_home.as_deref(),
-	) {
-		return Ok(Some(installation));
-	}
-
-	let mut sources: Vec<String> = installations
-		.iter()
-		.map(|installation| installation.source.clone())
-		.collect();
-	sources.sort();
-	sources.dedup();
-
-	anyhow::bail!(
-		"resolve: no {} {} installation found on this machine (searched: {}); run `jpak switch {}` to list available installations",
 		vendor_id.as_deref().unwrap_or(""),
-		major,
-		if sources.is_empty() {
-			switchable.home_env.join(", ")
-		} else {
-			sources.join(", ")
-		},
-		switchable.id
-	)
+		java_home
+			.as_ref()
+			.map(|home| home.to_string_lossy())
+			.unwrap_or_default()
+	);
+
+	project.cached_toolchain(key, || {
+		let installations = discover(desc, switchable)?;
+
+		if let Some(installation) = resolve_selector(
+			&installations,
+			major,
+			vendor_id.as_deref(),
+			java_home.as_deref(),
+		) {
+			return Ok(Some(installation));
+		}
+
+		let mut sources: Vec<String> = installations
+			.iter()
+			.map(|installation| installation.source.clone())
+			.collect();
+		sources.sort();
+		sources.dedup();
+
+		anyhow::bail!(
+			"resolve: no {} {} installation found on this machine (searched: {}); run `jpak switch {}` to list available installations",
+			vendor_id.as_deref().unwrap_or(""),
+			major,
+			if sources.is_empty() {
+				switchable.home_env.join(", ")
+			} else {
+				sources.join(", ")
+			},
+			switchable.id
+		)
+	})
 }
 
 pub fn native_image_for(
@@ -429,8 +447,13 @@ pub fn probe_home(
 	if java_version.is_none() {
 		for tool in tool_descriptors(desc, switchable) {
 			if let Some(exe) = tools.get(&tool.key) {
-				if let Some(pattern) = &tool.version_regex {
-					java_version = probe_version(exe, &tool.version_args, pattern, false)?;
+				if tool.version_regex_compiled.is_some() {
+					java_version = probe_version(
+						exe,
+						&tool.version_args,
+						tool.version_regex_compiled.as_ref(),
+						false,
+					)?;
 					break;
 				}
 			}
@@ -537,7 +560,7 @@ fn parse_release(path: &Path) -> BTreeMap<String, String> {
 	values
 }
 
-fn canonical(path: &Path) -> PathBuf {
+pub(crate) fn canonical(path: &Path) -> PathBuf {
 	fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
@@ -572,7 +595,7 @@ fn env_candidate(value: &Path) -> Option<PathBuf> {
 	normalize_home(value)
 }
 
-fn home_from_exe(exe: &Path) -> PathBuf {
+pub(crate) fn home_from_exe(exe: &Path) -> PathBuf {
 	let Some(parent) = exe.parent() else {
 		return exe.to_path_buf();
 	};

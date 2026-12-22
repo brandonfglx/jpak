@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use crate::commands;
 use crate::deps::cache::Cache;
 use crate::lang::command;
+use crate::lang::toolchain;
 use crate::project::Project;
 use crate::utils::fs::clean_dir;
 
@@ -53,7 +54,7 @@ pub fn sync(
 	let tests = rel_path(project, &project.tests())?;
 	let output = rel_output(project)?;
 	let test_output = rel_test_output(project)?;
-	let release = release(project);
+	let release = toolchain::lang_string(project, "release");
 
 	let project_xml = render_project(&project.config().project.name);
 	let cp_xml = render_classpath(&src, &tests, &output, &test_output, &libs);
@@ -312,19 +313,6 @@ fn rel_test_output(project: &Project) -> Result<String> {
 	}
 
 	Ok(slash_path(rel))
-}
-
-fn release(project: &Project) -> Option<String> {
-	project
-		.config()
-		.lang
-		.vals
-		.get("release")
-		.and_then(|val| match val {
-			toml::Value::String(val) => Some(val.clone()),
-			toml::Value::Integer(val) => Some(val.to_string()),
-			_ => None,
-		})
 }
 
 fn slash_path(path: &Path) -> String {

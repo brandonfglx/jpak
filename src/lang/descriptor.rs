@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
 use anyhow::{Result, anyhow};
+use regex::Regex;
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -79,6 +80,8 @@ pub struct ToolDescriptor {
 	pub version_args: Vec<String>,
 	#[serde(default)]
 	pub version_regex: Option<String>,
+	#[serde(skip)]
+	pub version_regex_compiled: Option<Regex>,
 	#[serde(default)]
 	pub version_key: Option<String>,
 	#[serde(default)]
@@ -111,17 +114,29 @@ pub struct TemplateFile {
 	pub contents: String,
 }
 
-pub fn embedded() -> Result<Arc<Vec<LanguageDescriptor>>> {
-	static CACHE: OnceLock<Result<Arc<Vec<LanguageDescriptor>>, String>> = OnceLock::new();
+pub fn embedded() -> Result<Arc<Vec<Arc<LanguageDescriptor>>>> {
+	static CACHE: OnceLock<Result<Arc<Vec<Arc<LanguageDescriptor>>>, String>> = OnceLock::new();
 
 	let cached = CACHE.get_or_init(|| {
 		let mut descs = Vec::new();
 
 		for text in crate::lang::EMBEDDED_LANGUAGES {
-			let desc: LanguageDescriptor = toml::from_str(text).map_err(|error| {
+			let mut desc: LanguageDescriptor = toml::from_str(text).map_err(|error| {
 				format!("failed to parse embedded language descriptor: {error}")
 			})?;
-			descs.push(desc);
+
+			for tool in &mut desc.tools {
+				if let Some(pattern) = &tool.version_regex {
+					tool.version_regex_compiled = Some(Regex::new(pattern).map_err(|error| {
+						format!(
+							"failed to compile version regex for tool {}: {error}",
+							tool.key
+						)
+					})?);
+				}
+			}
+
+			descs.push(Arc::new(desc));
 		}
 
 		Ok(Arc::new(descs))
@@ -133,7 +148,7 @@ pub fn embedded() -> Result<Arc<Vec<LanguageDescriptor>>> {
 		.map_err(|error| anyhow!(error.clone()))
 }
 
-pub fn find(id: &str) -> Result<Option<LanguageDescriptor>> {
+pub fn find(id: &str) -> Result<Option<Arc<LanguageDescriptor>>> {
 	for desc in embedded()?.iter() {
 		if desc.id.eq_ignore_ascii_case(id)
 			|| desc
@@ -141,7 +156,7 @@ pub fn find(id: &str) -> Result<Option<LanguageDescriptor>> {
 				.iter()
 				.any(|alias| alias.eq_ignore_ascii_case(id))
 		{
-			return Ok(Some(desc.clone()));
+			return Ok(Some(Arc::clone(desc)));
 		}
 	}
 

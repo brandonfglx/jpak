@@ -81,7 +81,7 @@ fn non_switchable_tool_detections_are_written() {
 #[test]
 fn non_default_descriptor_paths_are_written() {
 	let mut desc = descriptor::find("java").unwrap().unwrap();
-	desc.defaults.src = Some("source".to_string());
+	std::sync::Arc::make_mut(&mut desc).defaults.src = Some("source".to_string());
 
 	let text = descriptor_config("demo", &desc, &[]).unwrap();
 

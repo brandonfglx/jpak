@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use walkdir::WalkDir;
@@ -11,7 +12,7 @@ use crate::project::Project;
 use crate::utils::fs::relative;
 use crate::utils::os::cp_sep;
 
-pub fn descriptor(project: &Project) -> Result<Option<LanguageDescriptor>> {
+pub fn descriptor(project: &Project) -> Result<Option<Arc<LanguageDescriptor>>> {
 	descriptor::find(&project.config().project.lang)
 }
 
@@ -23,7 +24,7 @@ pub fn exts(project: &Project) -> Result<Vec<String>> {
 	}
 
 	Ok(descriptor(project)?
-		.map(|desc| desc.exts)
+		.map(|desc| desc.exts.clone())
 		.unwrap_or_default())
 }
 
