@@ -32,7 +32,15 @@ pub fn run(loc: &Path, lang: Option<String>, force: bool) -> Result<()> {
 		.with_context(|| format!("init: invalid project name: {}", root.display()))?;
 
 	let desc = match lang.as_deref() {
-		Some(lang) => descriptor::find(lang)?,
+		Some(lang) => match descriptor::find(lang)? {
+			Some(desc) => Some(desc),
+			None if lang.eq_ignore_ascii_case("custom") => None,
+			None => bail!(
+				"init: unknown language '{}' (available: {}; use 'custom' for a generic project)",
+				lang,
+				available_languages()?
+			),
+		},
 		None => None,
 	};
 
@@ -49,9 +57,9 @@ pub fn run(loc: &Path, lang: Option<String>, force: bool) -> Result<()> {
 		.unwrap_or("tests");
 
 	fs::create_dir_all(root.join(src))
-		.with_context(|| format!("init: failed to create: {}", root.join("src").display()))?;
+		.with_context(|| format!("init: failed to create: {}", root.join(src).display()))?;
 	fs::create_dir_all(root.join(tests))
-		.with_context(|| format!("init: failed to create: {}", root.join("tests").display()))?;
+		.with_context(|| format!("init: failed to create: {}", root.join(tests).display()))?;
 
 	let detects = match &desc {
 		Some(desc) => detect::detect_all(desc)?,
@@ -119,6 +127,14 @@ pub fn run(loc: &Path, lang: Option<String>, force: bool) -> Result<()> {
 	}
 
 	Ok(())
+}
+
+fn available_languages() -> Result<String> {
+	Ok(descriptor::embedded()?
+		.iter()
+		.map(|desc| desc.id.as_str())
+		.collect::<Vec<_>>()
+		.join(", "))
 }
 
 fn project_name(root: &Path) -> Option<String> {

@@ -136,7 +136,7 @@ pub fn ensure_gitignore(root: &Path) -> Result<bool> {
 	let path = root.join(".gitignore");
 
 	if !path.exists() {
-		fs::write(&path, "/build\n/lib/jpak")
+		fs::write(&path, "/build\n/lib/jpak\n")
 			.with_context(|| format!("ensure_gitignore: failed to write: {}", path.display()))?;
 
 		return Ok(true);
@@ -157,6 +157,8 @@ pub fn ensure_gitignore(root: &Path) -> Result<bool> {
 	if !text.is_empty() && !text.ends_with('\n') {
 		text.push('\n');
 	}
+
+	text.push_str("/lib/jpak\n");
 
 	fs::write(&path, text)
 		.with_context(|| format!("ensure_gitignore: failed to write: {}", path.display()))?;
