@@ -259,18 +259,8 @@ fn write(path: &Path, contents: &str) -> Result<()> {
 			.with_context(|| format!("write: failed to create: {}", parent.display()))?;
 	}
 
-	let name = path
-		.file_name()
-		.map(|name| name.to_string_lossy())
-		.unwrap_or_default();
-	let temp = path.with_file_name(format!(".{name}.jpak.tmp"));
-
-	fs::write(&temp, contents)
-		.with_context(|| format!("write: failed to write: {}", temp.display()))?;
-	fs::rename(&temp, path)
-		.with_context(|| format!("write: failed to rename: {}", path.display()))?;
-
-	Ok(())
+	crate::utils::fs::write(path, contents.as_bytes().to_vec())
+		.with_context(|| format!("write: failed to write: {}", path.display()))
 }
 
 fn is_owned(path: &Path) -> bool {

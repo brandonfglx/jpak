@@ -1,5 +1,6 @@
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Component, Path};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::{fs, path::PathBuf};
 
 use anyhow::{Context, Result};
@@ -30,21 +31,52 @@ pub fn clean_dir(path: &Path) -> Result<()> {
 		.with_context(|| format!("clean_dir: failed to create: {}", path.display()))
 }
 
+static WRITE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
 /// Atomically writes the information in path using a .tmp file
 pub fn write(path: &Path, bytes: Vec<u8>) -> Result<()> {
-	let temp = path.with_extension(".tmp");
+	let temp = temp_path(path);
 
-	fs::write(&temp, bytes)
-		.with_context(|| format!("write: failed to write: {}", temp.display()))?;
-	fs::rename(&temp, path).with_context(|| {
-		format!(
-			"write: failed to move: {} -> {}",
-			temp.display(),
-			path.display()
-		)
-	})?;
+	let result = (|| {
+		let mut file = fs::File::create(&temp)
+			.with_context(|| format!("write: failed to write: {}", temp.display()))?;
+		file.write_all(&bytes)
+			.with_context(|| format!("write: failed to write: {}", temp.display()))?;
+		file.sync_all()
+			.with_context(|| format!("write: failed to sync: {}", temp.display()))?;
+		drop(file);
 
-	Ok(())
+		fs::rename(&temp, path).with_context(|| {
+			format!(
+				"write: failed to move: {} -> {}",
+				temp.display(),
+				path.display()
+			)
+		})?;
+
+		Ok(())
+	})();
+
+	if result.is_err() {
+		let _ = fs::remove_file(&temp);
+	}
+
+	result
+}
+
+fn temp_path(path: &Path) -> PathBuf {
+	let pid = std::process::id();
+	let counter = WRITE_COUNTER.fetch_add(1, Ordering::Relaxed);
+	let name = path
+		.file_name()
+		.map(|name| name.to_string_lossy())
+		.unwrap_or_default();
+	let temp_name = format!(".{name}.jpak-{pid}-{counter}.tmp");
+
+	match path.parent() {
+		Some(parent) => parent.join(temp_name),
+		None => PathBuf::from(temp_name),
+	}
 }
 
 /// Returns the relative version of the path, stripping the root from prefix

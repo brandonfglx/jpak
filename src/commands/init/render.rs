@@ -123,7 +123,7 @@ pub fn write_templates(root: &Path, desc: &LanguageDescriptor) -> Result<WriteRe
 				.with_context(|| format!("failed to create: {}", parent.display()))?;
 		}
 
-		fs::write(&path, &template.contents)
+		crate::utils::fs::write(&path, template.contents.as_bytes().to_vec())
 			.with_context(|| format!("failed to write: {}", path.display()))?;
 
 		report.created.push(path);
@@ -136,7 +136,7 @@ pub fn ensure_gitignore(root: &Path) -> Result<bool> {
 	let path = root.join(".gitignore");
 
 	if !path.exists() {
-		fs::write(&path, "/build\n/lib/jpak\n")
+		crate::utils::fs::write(&path, "/build\n/lib/jpak\n".as_bytes().to_vec())
 			.with_context(|| format!("ensure_gitignore: failed to write: {}", path.display()))?;
 
 		return Ok(true);
@@ -160,21 +160,17 @@ pub fn ensure_gitignore(root: &Path) -> Result<bool> {
 
 	text.push_str("/lib/jpak\n");
 
-	fs::write(&path, text)
+	crate::utils::fs::write(&path, text.into_bytes())
 		.with_context(|| format!("ensure_gitignore: failed to write: {}", path.display()))?;
 
 	Ok(true)
 }
 
-// Writes to a .tmp copy before moving into project.toml
 pub fn write_config(root: &Path, contents: &str) -> Result<PathBuf> {
 	let path = root.join(PROJECT_CONFIG);
-	let temp = root.join(".jpak-project.toml.tmp");
 
-	fs::write(&temp, contents).with_context(|| format!("failed to write: {}", temp.display()))?;
-
-	fs::rename(&temp, &path)
-		.with_context(|| format!("failed to rename: {} -> {}", temp.display(), path.display()))?;
+	crate::utils::fs::write(&path, contents.as_bytes().to_vec())
+		.with_context(|| format!("failed to write: {}", path.display()))?;
 
 	Ok(path)
 }

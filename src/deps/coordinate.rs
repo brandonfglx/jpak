@@ -38,7 +38,27 @@ impl Coordinate {
 			.ok_or_else(|| anyhow::anyhow!("require_version: missing version"))
 	}
 
+	pub fn validate(&self) -> Result<()> {
+		if self.group.split('.').any(|part| part.is_empty()) {
+			bail!("new: invalid group: {}", self.group);
+		}
+
+		for part in self.group.split('.') {
+			validate_segment("group", part)?;
+		}
+
+		validate_segment("artifact", &self.artifact)?;
+
+		if let Some(version) = &self.version {
+			validate_segment("version", version)?;
+		}
+
+		Ok(())
+	}
+
 	pub fn relative_dir(&self) -> Result<String> {
+		self.validate()?;
+
 		Ok(format!(
 			"{}/{}/{}",
 			self.group.replace('.', "/"),
@@ -48,6 +68,8 @@ impl Coordinate {
 	}
 
 	pub fn file_name(&self, ext: &str) -> Result<String> {
+		self.validate()?;
+
 		Ok(format!(
 			"{}-{}.{}",
 			self.artifact,
@@ -74,12 +96,29 @@ impl Coordinate {
 			bail!("new: version cannot exist and empty");
 		}
 
-		Ok(Self {
+		let coordinate = Self {
 			group: group.to_string(),
 			artifact: artifact.to_string(),
 			version: version.map(str::to_string),
-		})
+		};
+		coordinate.validate()?;
+
+		Ok(coordinate)
 	}
+}
+
+fn validate_segment(kind: &str, value: &str) -> Result<()> {
+	let valid = value != "."
+		&& value != ".."
+		&& value
+			.chars()
+			.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '+'));
+
+	if !valid {
+		bail!("new: invalid {kind}: {value}");
+	}
+
+	Ok(())
 }
 
 impl fmt::Display for Coordinate {

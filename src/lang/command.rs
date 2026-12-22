@@ -95,7 +95,7 @@ pub fn write_sources_at(
 		text.push('\n');
 	}
 
-	fs::write(&path, text)
+	crate::utils::fs::write(&path, text.into_bytes())
 		.with_context(|| format!("write_sources: failed to write: {}", path.display()))?;
 
 	Ok(path)
