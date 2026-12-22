@@ -46,6 +46,8 @@ pub struct LanguageDescriptor {
 	#[serde(default)]
 	pub tools: Vec<ToolDescriptor>,
 	#[serde(default)]
+	pub switchables: Vec<SwitchableDescriptor>,
+	#[serde(default)]
 	pub cmds: BTreeMap<String, Vec<String>>,
 	#[serde(default)]
 	pub files: Vec<TemplateFile>,
@@ -83,6 +85,24 @@ pub struct ToolDescriptor {
 	pub version_major: bool,
 	#[serde(default)]
 	pub required: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct SwitchableDescriptor {
+	pub id: String,
+	#[serde(default)]
+	pub aliases: Vec<String>,
+	#[serde(default)]
+	pub display_name: Option<String>,
+	#[serde(default)]
+	pub tools: Vec<String>,
+	#[serde(default)]
+	pub home_env: Vec<String>,
+	#[serde(default)]
+	pub selector_version_key: Option<String>,
+	#[serde(default)]
+	pub selector_vendor_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -107,19 +107,26 @@ fn env_dir_candidate(dir: &Path, subdir: Option<&str>, name: &str) -> Option<Pat
 	resolve_exe(path)
 }
 
-fn find_on_path(name: &str) -> Option<PathBuf> {
-	let path = env::var_os("PATH")?;
+pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
+	find_all_on_path(name).into_iter().next()
+}
+
+pub(crate) fn find_all_on_path(name: &str) -> Vec<PathBuf> {
+	let mut found = Vec::new();
+	let Some(path) = env::var_os("PATH") else {
+		return found;
+	};
 
 	for dir in env::split_paths(&path) {
 		if let Some(path) = resolve_exe(dir.join(name)) {
-			return Some(path);
+			found.push(path);
 		}
 	}
 
-	None
+	found
 }
 
-fn resolve_exe(path: PathBuf) -> Option<PathBuf> {
+pub(crate) fn resolve_exe(path: PathBuf) -> Option<PathBuf> {
 	if is_exe(&path) {
 		return Some(path);
 	}
@@ -136,7 +143,7 @@ fn resolve_exe(path: PathBuf) -> Option<PathBuf> {
 	None
 }
 
-fn is_exe(path: &Path) -> bool {
+pub(crate) fn is_exe(path: &Path) -> bool {
 	if !path.is_file() {
 		return false;
 	}
@@ -157,23 +164,32 @@ fn is_exe(path: &Path) -> bool {
 }
 
 fn read_version(path: &Path, tool: &ToolDescriptor) -> Result<Option<String>> {
-	if tool.version_args.is_empty() {
+	let Some(pattern) = &tool.version_regex else {
+		return Ok(None);
+	};
+
+	probe_version(path, &tool.version_args, pattern, tool.version_major)
+}
+
+pub(crate) fn probe_version(
+	path: &Path,
+	args: &[String],
+	pattern: &str,
+	major: bool,
+) -> Result<Option<String>> {
+	if args.is_empty() {
 		return Ok(None);
 	}
 
-	let Ok(output) = Command::new(path).args(&tool.version_args).output() else {
+	let Ok(output) = Command::new(path).args(args).output() else {
 		return Ok(None);
 	};
 
 	let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
 	text.push_str(&String::from_utf8_lossy(&output.stderr));
 
-	let Some(pattern) = &tool.version_regex else {
-		return Ok(None);
-	};
-
 	let regex = Regex::new(pattern)
-		.with_context(|| format!("read_version: invalid version regex: {}", pattern))?;
+		.with_context(|| format!("probe_version: invalid version regex: {}", pattern))?;
 
 	let Some(captures) = regex.captures(&text) else {
 		return Ok(None);
@@ -185,7 +201,7 @@ fn read_version(path: &Path, tool: &ToolDescriptor) -> Result<Option<String>> {
 
 	let mut version = capture.as_str().to_string();
 
-	if tool.version_major {
+	if major {
 		version = version.split('.').next().unwrap_or_default().to_string();
 	}
 

@@ -63,6 +63,15 @@ version-args = ["--version"]
 version-regex = '([0-9]+)'
 version-major = true
 
+[[switchables]]
+id = "jdk"
+aliases = ["java"]
+display-name = "JDK"
+tools = ["compiler", "runtime", "archiver", "packager"]
+home-env = ["JAVA_HOME", "GRAALVM_HOME"]
+selector-version-key = "jdk-version"
+selector-vendor-key = "jdk-vendor"
+
 [cmds]
 build = [
 	"{compiler}",
