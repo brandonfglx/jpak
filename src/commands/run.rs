@@ -7,8 +7,9 @@ use crate::project::{PROJECT_CONFIG, Project};
 pub fn run(args: &[String]) -> Result<()> {
 	let project = Project::from_current_dir()?;
 	let lang = &project.config().lang;
+	let desc = command::descriptor(&project)?;
 
-	let Some(template) = lang.run.as_deref() else {
+	let Some(template) = command::template(lang.run.as_deref(), desc.as_ref(), "run") else {
 		bail!("run: lang is not configured in {}", PROJECT_CONFIG);
 	};
 

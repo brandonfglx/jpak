@@ -72,10 +72,12 @@ pub fn run(args: &[String]) -> Result<()> {
 	}
 
 	if let Some(template) = test_build {
-		if !lang.exts.is_empty() && sources.is_empty() {
+		let exts = command::exts(&project)?;
+
+		if !exts.is_empty() && sources.is_empty() {
 			bail!(
 				"tests: tests unavailable: {:?} ({})",
-				lang.exts,
+				exts,
 				project.tests().display()
 			);
 		}

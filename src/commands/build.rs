@@ -37,7 +37,8 @@ pub fn resolve(project: &Project) -> Result<Resolution> {
 
 pub fn build(project: &Project) -> Result<Output> {
 	let lang = &project.config().lang;
-	let Some(template) = lang.build.as_deref() else {
+	let desc = command::descriptor(project)?;
+	let Some(template) = command::template(lang.build.as_deref(), desc.as_ref(), "build") else {
 		bail!("build: build is not configured in {}", PROJECT_CONFIG);
 	};
 
@@ -49,10 +50,12 @@ pub fn build(project: &Project) -> Result<Output> {
 
 	let sources = command::sources(project)?;
 
-	if !lang.exts.is_empty() && sources.is_empty() {
+	let exts = command::exts(project)?;
+
+	if !exts.is_empty() && sources.is_empty() {
 		bail!(
 			"build: no source files with extension {:?} found in {}",
-			lang.exts,
+			exts,
 			project.src().display()
 		);
 	}

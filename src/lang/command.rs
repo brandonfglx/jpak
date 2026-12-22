@@ -6,9 +6,34 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use walkdir::WalkDir;
 
+use crate::lang::descriptor::{self, LanguageDescriptor};
 use crate::project::Project;
 use crate::utils::fs::relative;
 use crate::utils::os::cp_sep;
+
+pub fn descriptor(project: &Project) -> Result<Option<LanguageDescriptor>> {
+	descriptor::find(&project.config().project.lang)
+}
+
+pub fn exts(project: &Project) -> Result<Vec<String>> {
+	let exts = &project.config().lang.exts;
+
+	if !exts.is_empty() {
+		return Ok(exts.clone());
+	}
+
+	Ok(descriptor(project)?
+		.map(|desc| desc.exts)
+		.unwrap_or_default())
+}
+
+pub fn template<'a>(
+	field: Option<&'a [String]>,
+	desc: Option<&'a LanguageDescriptor>,
+	key: &str,
+) -> Option<&'a [String]> {
+	field.or_else(|| desc.and_then(|desc| desc.cmds.get(key).map(Vec::as_slice)))
+}
 
 pub fn sources(project: &Project) -> Result<Vec<PathBuf>> {
 	sources_at(project, &project.src())
@@ -19,7 +44,7 @@ pub fn test_sources(project: &Project) -> Result<Vec<PathBuf>> {
 }
 
 pub fn sources_at(project: &Project, dir: &Path) -> Result<Vec<PathBuf>> {
-	let exts = &project.config().lang.exts;
+	let exts = exts(project)?;
 
 	if exts.is_empty() || !dir.is_dir() {
 		return Ok(Vec::new());
@@ -77,12 +102,17 @@ pub fn write_sources_at(
 }
 
 pub fn output_dir(project: &Project) -> Result<PathBuf> {
+	let desc = descriptor(project)?;
 	let raw = project
 		.config()
 		.lang
 		.vals
 		.get("output")
 		.and_then(|val| val.as_str())
+		.or_else(|| {
+			desc.as_ref()
+				.and_then(|desc| desc.defaults.output.as_deref())
+		})
 		.unwrap_or("{build}");
 
 	resolve_path(project, raw)
@@ -116,8 +146,20 @@ pub fn variables(
 
 	vars.extend(base_variables(project));
 
-	if let Some(main) = &lang.main {
-		vars.insert("main".to_string(), main.clone());
+	let desc = descriptor(project)?;
+	let main = lang
+		.main
+		.clone()
+		.or_else(|| desc.as_ref().and_then(|desc| desc.defaults.main.clone()));
+
+	if let Some(main) = main {
+		vars.insert("main".to_string(), main);
+	}
+
+	if !vars.contains_key("release") {
+		if let Some(release) = desc.as_ref().and_then(|desc| desc.defaults.release.clone()) {
+			vars.insert("release".to_string(), release);
+		}
 	}
 
 	vars.insert("output".to_string(), output.display().to_string());
