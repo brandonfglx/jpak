@@ -15,20 +15,29 @@ const DEFAULT_PAK_OUTPUT: &str = "{build}/package";
 const DEFAULT_PAK_TYPE: &str = "app-image";
 const PAK_INPUT: &str = "package-input";
 
-pub fn run() -> Result<()> {
-	let project = Project::from_current_dir()?;
-	pak(&project)
+#[derive(Debug, Default, Clone)]
+pub struct PakOptions {
+	pub kind: Option<String>,
+	pub name: Option<String>,
+	pub output: Option<String>,
 }
 
-pub fn pak(project: &Project) -> Result<()> {
+pub fn run(start: &Path, options: PakOptions) -> Result<()> {
+	let project = Project::discover(start)?;
+	pak(&project, &options)
+}
+
+pub fn pak(project: &Project, options: &PakOptions) -> Result<()> {
 	let lang = &project.config().lang;
 	let desc = descriptor::find(&project.config().project.lang)?;
 	let pak = desc.as_ref().map(|desc| &desc.pak);
 	let cmds = desc.as_ref().map(|desc| &desc.cmds);
 
-	let kind = lang
-		.pak_type
+	let kind = options
+		.kind
 		.clone()
+		.filter(|kind| !kind.trim().is_empty())
+		.or_else(|| lang.pak_type.clone())
 		.or_else(|| pak.and_then(|pak| pak.kind.clone()))
 		.filter(|kind| !kind.trim().is_empty())
 		.unwrap_or_else(|| DEFAULT_PAK_TYPE.to_string());
@@ -81,10 +90,12 @@ pub fn pak(project: &Project) -> Result<()> {
 		.clone()
 		.or_else(|| desc.as_ref().and_then(|desc| desc.defaults.main.clone()))
 		.filter(|main| !main.trim().is_empty());
-	let output = pak_output(project, pak)?;
-	let name = lang
-		.pak_name
+	let output = pak_output(project, pak, options.output.as_deref())?;
+	let name = options
+		.name
 		.clone()
+		.filter(|name| !name.trim().is_empty())
+		.or_else(|| lang.pak_name.clone())
 		.filter(|name| !name.trim().is_empty())
 		.unwrap_or_else(|| project.config().project.name.clone());
 	let jar_name = format!("{}.jar", safe_name(&name));
@@ -178,12 +189,14 @@ pub fn pak(project: &Project) -> Result<()> {
 	Ok(())
 }
 
-fn pak_output(project: &Project, pak: Option<&PakDescriptor>) -> Result<PathBuf> {
-	let raw = project
-		.config()
-		.lang
-		.pak_output
-		.as_deref()
+fn pak_output(
+	project: &Project,
+	pak: Option<&PakDescriptor>,
+	override_output: Option<&str>,
+) -> Result<PathBuf> {
+	let raw = override_output
+		.filter(|val| !val.trim().is_empty())
+		.or_else(|| project.config().lang.pak_output.as_deref())
 		.or_else(|| pak.and_then(|pak| pak.output.as_deref()))
 		.filter(|val| !val.trim().is_empty())
 		.unwrap_or(DEFAULT_PAK_OUTPUT);

@@ -7,6 +7,10 @@ use std::path::PathBuf;
 	about = "A simple project manager for any language"
 )]
 pub struct Cli {
+	#[arg(short = 'C', long = "project", value_name = "DIR", global = true)]
+	pub project: Option<PathBuf>,
+	#[arg(short = 'v', long = "verbose", action = clap::ArgAction::Count, global = true)]
+	pub verbose: u8,
 	#[command(subcommand)]
 	pub command: Command,
 }
@@ -14,6 +18,7 @@ pub struct Cli {
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
 	Init {
+		#[arg(default_value = ".")]
 		loc: PathBuf,
 		#[arg(long, short = 'l', alias = "language", value_name = "LANG")]
 		lang: Option<String>,
@@ -39,9 +44,16 @@ pub enum Command {
 		#[arg(long, short)]
 		force: bool,
 	},
-	Pak {},
+	Pak {
+		#[arg(long = "type", value_name = "TYPE")]
+		kind: Option<String>,
+		#[arg(long, value_name = "NAME")]
+		name: Option<String>,
+		#[arg(long, value_name = "OUTPUT")]
+		output: Option<String>,
+	},
 	Switch {
-		attribute: String,
+		attribute: Option<String>,
 		value: Option<String>,
 	},
 	Update {

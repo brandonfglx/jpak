@@ -20,8 +20,8 @@ pub struct Output {
 	pub artifacts: Vec<PathBuf>,
 }
 
-pub fn run() -> Result<()> {
-	let project = Project::from_current_dir()?;
+pub fn run(start: &Path) -> Result<()> {
+	let project = Project::discover(start)?;
 	let mut resolver = Resolver::new(&project)?;
 	build(&project, &mut resolver)?;
 	Ok(())

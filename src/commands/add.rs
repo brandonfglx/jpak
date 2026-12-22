@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use anyhow::{Context, Result};
 
 use crate::config::edit;
@@ -6,8 +8,8 @@ use crate::deps::lockfile::LOCK_FILE;
 use crate::deps::resolver::Resolver;
 use crate::project::Project;
 
-pub fn run(name: &str) -> Result<()> {
-	let project = Project::from_current_dir()?;
+pub fn run(start: &Path, name: &str) -> Result<()> {
+	let project = Project::discover(start)?;
 	let coord = Coordinate::parse(name).context("add: invalid dependency")?;
 	let mut resolver = Resolver::new(&project)?;
 	let coord = if coord.version.is_none() {

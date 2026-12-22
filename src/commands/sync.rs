@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use anyhow::Result;
 
 use crate::commands::{build, sync_artifacts};
@@ -6,8 +8,8 @@ use crate::ide;
 use crate::project::Project;
 use crate::utils::fs::relative;
 
-pub fn run(force: bool) -> Result<()> {
-	let project = Project::from_current_dir()?;
+pub fn run(start: &Path, force: bool) -> Result<()> {
+	let project = Project::discover(start)?;
 	let mut resolver = Resolver::new(&project)?;
 	let res = build::resolve(&project, &mut resolver)?;
 	let artifacts = sync_artifacts(&project, &res.artifacts, &mut resolver)?;

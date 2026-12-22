@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use anyhow::{Result, bail};
 
 use crate::commands::build;
@@ -5,8 +7,8 @@ use crate::deps::resolver::Resolver;
 use crate::lang::command;
 use crate::project::{PROJECT_CONFIG, Project};
 
-pub fn run(args: &[String]) -> Result<()> {
-	let project = Project::from_current_dir()?;
+pub fn run(start: &Path, args: &[String]) -> Result<()> {
+	let project = Project::discover(start)?;
 	let lang = &project.config().lang;
 	let desc = command::descriptor(&project)?;
 

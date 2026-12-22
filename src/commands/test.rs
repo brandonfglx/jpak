@@ -12,8 +12,8 @@ use crate::utils::os::{join_classpath, join_paths};
 
 const DEFAULT_TEST_OUTPUT: &str = "{build}/tests";
 
-pub fn run(args: &[String]) -> Result<()> {
-	let project = Project::from_current_dir()?;
+pub fn run(start: &Path, args: &[String]) -> Result<()> {
+	let project = Project::discover(start)?;
 	let lang = &project.config().lang;
 	let desc = descriptor::find(&project.config().project.lang)?;
 	let test = desc.as_ref().map(|desc| &desc.test);

@@ -10,25 +10,45 @@ use crate::lang::detect::find_on_path;
 use crate::lang::toolchain::{self, Installation, canonical, home_from_exe, lang_string};
 use crate::project::{PROJECT_CONFIG, Project};
 
-pub fn run(attribute: &str, value: Option<&str>) -> Result<()> {
-	let project = Project::from_current_dir()?;
+pub fn run(start: &Path, attribute: Option<&str>, value: Option<&str>) -> Result<()> {
+	let project = Project::discover(start)?;
 	let lang_id = project.config().project.lang.clone();
 	let desc = crate::lang::descriptor::find(&lang_id)?
 		.with_context(|| format!("switch: no language descriptor for: {}", lang_id))?;
-	let switchable = resolve_switchable(&desc, attribute)?;
-	let display = display_name(switchable);
-	let installations = toolchain::discover(&desc, switchable)?;
-	let current = current_installation(&project, &desc, switchable, &installations);
 
-	match value {
-		None => list(
-			&project,
-			switchable,
-			&display,
-			&installations,
-			current.as_ref(),
-		),
-		Some(value) => apply(
+	if attribute.is_none() && value.is_some() {
+		bail!(
+			"switch: missing attribute (available: {})",
+			desc.switchables
+				.iter()
+				.map(|switchable| switchable.id.as_str())
+				.collect::<Vec<_>>()
+				.join(", ")
+		);
+	}
+
+	let switchables: Vec<&SwitchableDescriptor> = match attribute {
+		Some(attribute) => vec![resolve_switchable(&desc, attribute)?],
+		None => {
+			if desc.switchables.is_empty() {
+				bail!(
+					"switch: {} projects have no switchable attributes configured in {}",
+					desc.id,
+					PROJECT_CONFIG
+				);
+			}
+
+			desc.switchables.iter().collect()
+		}
+	};
+
+	if let Some(value) = value {
+		let switchable = switchables[0];
+		let display = display_name(switchable);
+		let installations = toolchain::discover(&desc, switchable)?;
+		let current = current_installation(&project, &desc, switchable, &installations);
+
+		return apply(
 			&project,
 			&desc,
 			switchable,
@@ -36,8 +56,24 @@ pub fn run(attribute: &str, value: Option<&str>) -> Result<()> {
 			&installations,
 			current,
 			value,
-		),
+		);
 	}
+
+	for switchable in switchables {
+		let display = display_name(switchable);
+		let installations = toolchain::discover(&desc, switchable)?;
+		let current = current_installation(&project, &desc, switchable, &installations);
+
+		list(
+			&project,
+			switchable,
+			&display,
+			&installations,
+			current.as_ref(),
+		)?;
+	}
+
+	Ok(())
 }
 
 fn resolve_switchable<'a>(

@@ -7,23 +7,32 @@ pub mod lang;
 pub mod project;
 pub mod utils;
 
+use std::path::Path;
+
 use clap::Parser;
 
 use crate::cli::{Cli, Command};
 
 pub fn run() -> anyhow::Result<()> {
 	let cli = Cli::parse();
+	utils::set_verbosity(cli.verbose);
+
+	let start = cli.project.as_deref().unwrap_or_else(|| Path::new("."));
 
 	match cli.command {
 		Command::Init { loc, lang, force } => commands::init::run(&loc, lang, force),
-		Command::Add { name } => commands::add::run(&name),
-		Command::Rm { name } => commands::rm::run(&name),
-		Command::Build {} => commands::build::run(),
-		Command::Run { args } => commands::run::run(&args),
-		Command::Test { args } => commands::test::run(&args),
-		Command::Sync { force } => commands::sync::run(force),
-		Command::Pak {} => commands::pak::run(),
-		Command::Switch { attribute, value } => commands::switch::run(&attribute, value.as_deref()),
+		Command::Add { name } => commands::add::run(start, &name),
+		Command::Rm { name } => commands::rm::run(start, &name),
+		Command::Build {} => commands::build::run(start),
+		Command::Run { args } => commands::run::run(start, &args),
+		Command::Test { args } => commands::test::run(start, &args),
+		Command::Sync { force } => commands::sync::run(start, force),
+		Command::Pak { kind, name, output } => {
+			commands::pak::run(start, commands::pak::PakOptions { kind, name, output })
+		}
+		Command::Switch { attribute, value } => {
+			commands::switch::run(start, attribute.as_deref(), value.as_deref())
+		}
 		Command::Update { yes, check } => commands::update::run(yes, check),
 	}
 }

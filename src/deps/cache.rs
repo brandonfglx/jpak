@@ -244,6 +244,10 @@ fn get_with_retry(
 	agent: &ureq::Agent,
 	url: &str,
 ) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+	if crate::utils::verbosity() > 0 {
+		eprintln!("fetch {url}");
+	}
+
 	let mut attempt = 0;
 
 	loop {
