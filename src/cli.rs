@@ -40,6 +40,10 @@ pub enum Command {
 		force: bool,
 	},
 	Pak {},
+	Switch {
+		attribute: String,
+		value: Option<String>,
+	},
 	Update {
 		/// Skip the confirmation prompt
 		#[arg(long, short)]

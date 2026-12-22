@@ -23,6 +23,7 @@ pub fn run() -> anyhow::Result<()> {
 		Command::Test { args } => commands::test::run(&args),
 		Command::Sync { force } => commands::sync::run(force),
 		Command::Pak {} => commands::pak::run(),
+		Command::Switch { attribute, value } => commands::switch::run(&attribute, value.as_deref()),
 		Command::Update { yes, check } => commands::update::run(yes, check),
 	}
 }
