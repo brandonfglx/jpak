@@ -259,13 +259,13 @@ fn apply(
 			);
 		}
 
-		if let (Some(old_major), Some(key)) = (old_major, &release_key) {
-			if target_major < old_major {
-				println!(
-					"Notice: this lowers the project SDK version ({} {} -> {}); code using APIs or language features above {} will fail to compile.",
-					key, old_major, target_major, target_major
-				);
-			}
+		if let (Some(old_major), Some(key)) = (old_major, &release_key)
+			&& target_major < old_major
+		{
+			println!(
+				"Notice: this lowers the project SDK version ({} {} -> {}); code using APIs or language features above {} will fail to compile.",
+				key, old_major, target_major, target_major
+			);
 		}
 
 		for name in &missing {
@@ -402,7 +402,7 @@ fn resolve_value(
 	)
 }
 
-fn exactly_one<'a>(matches: Vec<&'a Installation>, value: &str) -> Result<Option<Installation>> {
+fn exactly_one(matches: Vec<&Installation>, value: &str) -> Result<Option<Installation>> {
 	match matches.len() {
 		0 => Ok(None),
 		1 => Ok(Some(matches[0].clone())),
@@ -428,7 +428,7 @@ fn current_installation(
 		let java_home = switchable
 			.home_env
 			.first()
-			.and_then(|name| env::var_os(name))
+			.and_then(env::var_os)
 			.map(PathBuf::from);
 
 		if let Some(installation) = toolchain::resolve_selector(

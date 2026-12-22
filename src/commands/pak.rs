@@ -227,28 +227,27 @@ fn tool(project: &Project, desc: Option<&LanguageDescriptor>, key: &str) -> Resu
 		.switchables
 		.iter()
 		.find(|switchable| switchable.tools.iter().any(|tool| tool == key))
+		&& let Some(installation) = toolchain::resolve_for_project(project, desc, switchable)?
 	{
-		if let Some(installation) = toolchain::resolve_for_project(project, desc, switchable)? {
-			if let Some(path) = installation.tools.get(key) {
-				return Ok(Some(path.display().to_string()));
-			}
-
-			let name = desc
-				.tools
-				.iter()
-				.find(|tool| tool.key == key)
-				.and_then(|tool| tool.names.first())
-				.map(String::as_str)
-				.unwrap_or(key);
-
-			bail!(
-				"pak: selected {} {} has no '{}' ({})",
-				switchable.id,
-				installation.home.display(),
-				name,
-				key
-			);
+		if let Some(path) = installation.tools.get(key) {
+			return Ok(Some(path.display().to_string()));
 		}
+
+		let name = desc
+			.tools
+			.iter()
+			.find(|tool| tool.key == key)
+			.and_then(|tool| tool.names.first())
+			.map(String::as_str)
+			.unwrap_or(key);
+
+		bail!(
+			"pak: selected {} {} has no '{}' ({})",
+			switchable.id,
+			installation.home.display(),
+			name,
+			key
+		);
 	}
 
 	Ok(desc

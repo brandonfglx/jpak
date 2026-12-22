@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -53,7 +54,18 @@ pub fn sources_at(project: &Project, dir: &Path) -> Result<Vec<PathBuf>> {
 
 	let mut sources = Vec::new();
 
-	for entry in WalkDir::new(dir).into_iter().filter_map(|entry| entry.ok()) {
+	for entry in WalkDir::new(dir) {
+		let entry = match entry {
+			Ok(entry) => entry,
+			Err(error) => {
+				let path = error
+					.path()
+					.map(|path| path.display().to_string())
+					.unwrap_or_else(|| dir.display().to_string());
+
+				return Err(error).with_context(|| format!("sources: failed to read: {path}"));
+			}
+		};
 		if !entry.file_type().is_file() {
 			continue;
 		}
@@ -157,10 +169,10 @@ pub fn variables(
 		vars.insert("main".to_string(), main);
 	}
 
-	if !vars.contains_key("release") {
-		if let Some(release) = desc.as_ref().and_then(|desc| desc.defaults.release.clone()) {
-			vars.insert("release".to_string(), release);
-		}
+	if !vars.contains_key("release")
+		&& let Some(release) = desc.as_ref().and_then(|desc| desc.defaults.release.clone())
+	{
+		vars.insert("release".to_string(), release);
 	}
 
 	vars.insert("output".to_string(), output.display().to_string());
@@ -234,6 +246,26 @@ pub fn expand_str(template: &str, vars: &BTreeMap<String, String>) -> Result<Str
 	Ok(output)
 }
 
+#[derive(Debug)]
+pub struct ExitStatusError {
+	code: Option<i32>,
+	message: String,
+}
+
+impl ExitStatusError {
+	pub fn code(&self) -> Option<i32> {
+		self.code
+	}
+}
+
+impl fmt::Display for ExitStatusError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(f, "{}", self.message)
+	}
+}
+
+impl std::error::Error for ExitStatusError {}
+
 pub fn execute(project: &Project, argv: &[String]) -> Result<()> {
 	let Some((program, args)) = argv.split_first() else {
 		bail!("execute: empty command");
@@ -246,7 +278,11 @@ pub fn execute(project: &Project, argv: &[String]) -> Result<()> {
 		.with_context(|| format!("execute: failed to run: {}", program))?;
 
 	if !status.success() {
-		bail!("execute: command failed: {} ({})", argv.join(" "), status);
+		return Err(ExitStatusError {
+			code: status.code(),
+			message: format!("execute: command failed: {} ({})", argv.join(" "), status),
+		}
+		.into());
 	}
 
 	Ok(())

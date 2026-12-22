@@ -99,3 +99,40 @@ fn unknown_language_has_no_descriptor_fallback() {
 
 	let _ = fs::remove_dir_all(&root);
 }
+
+#[cfg(unix)]
+#[test]
+fn sources_at_surfaces_walk_errors() {
+	use std::os::unix::fs::PermissionsExt;
+
+	let (root, project) = test_project(
+		"walk-error",
+		"[project]\nname = \"demo\"\nlang = \"java\"\n",
+		&[
+			("src/Main.java", "public class Main {}"),
+			("src/secret/Hidden.java", "class Hidden {}"),
+		],
+	);
+
+	let secret = root.join("src/secret");
+	fs::set_permissions(&secret, fs::Permissions::from_mode(0o000)).unwrap();
+
+	if fs::read_dir(&secret).is_ok() {
+		// Running with privileges that bypass permission checks; cannot
+		// provoke a walk error in this environment.
+		fs::set_permissions(&secret, fs::Permissions::from_mode(0o755)).unwrap();
+		let _ = fs::remove_dir_all(&root);
+		return;
+	}
+
+	let result = sources(&project);
+
+	fs::set_permissions(&secret, fs::Permissions::from_mode(0o755)).unwrap();
+
+	let error = result.expect_err("unreadable directory must surface an error");
+	let message = format!("{error:#}");
+	assert!(message.contains("failed to read"), "{message}");
+	assert!(message.contains("secret"), "{message}");
+
+	let _ = fs::remove_dir_all(&root);
+}

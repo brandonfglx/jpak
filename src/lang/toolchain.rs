@@ -142,7 +142,7 @@ pub fn resolve_for_project(
 	let java_home = switchable
 		.home_env
 		.first()
-		.and_then(|name| env::var_os(name))
+		.and_then(env::var_os)
 		.map(PathBuf::from);
 	let key = format!(
 		"{}:{}:{}:{}",
@@ -217,27 +217,27 @@ pub fn native_image_for(
 			)
 		})?;
 
-		if let Some(floor) = floor {
-			if major < floor {
-				anyhow::bail!(
-					"native_image_for: native-image override '{}' is Java {} but the project SDK version is {}",
-					exe.display(),
-					major,
-					floor
-				);
-			}
+		if let Some(floor) = floor
+			&& major < floor
+		{
+			anyhow::bail!(
+				"native_image_for: native-image override '{}' is Java {} but the project SDK version is {}",
+				exe.display(),
+				major,
+				floor
+			);
 		}
 
-		if let Some((selector_major, _)) = selector_for_project(project, switchable) {
-			if major != selector_major {
-				eprintln!(
-					"warning: native-image override '{}' is Java {} but the selected {} is Java {}",
-					exe.display(),
-					major,
-					switchable.id,
-					selector_major
-				);
-			}
+		if let Some((selector_major, _)) = selector_for_project(project, switchable)
+			&& major != selector_major
+		{
+			eprintln!(
+				"warning: native-image override '{}' is Java {} but the selected {} is Java {}",
+				exe.display(),
+				major,
+				switchable.id,
+				selector_major
+			);
 		}
 
 		return Ok((installation, exe));
@@ -271,15 +271,15 @@ pub fn native_image_for(
 		);
 	};
 
-	if let (Some(floor), Some(major)) = (floor, installation.java_major) {
-		if major < floor {
-			anyhow::bail!(
-				"native_image_for: selected {} is Java {} but the project SDK version is {}",
-				switchable.id,
-				major,
-				floor
-			);
-		}
+	if let (Some(floor), Some(major)) = (floor, installation.java_major)
+		&& major < floor
+	{
+		anyhow::bail!(
+			"native_image_for: selected {} is Java {} but the project SDK version is {}",
+			switchable.id,
+			major,
+			floor
+		);
 	}
 
 	Ok((installation.clone(), exe.clone()))
@@ -292,12 +292,11 @@ fn resolve_named_exe(raw: &str) -> Option<PathBuf> {
 		return resolve_exe(path);
 	}
 
-	if raw.contains('/') || raw.contains('\\') {
-		if let Ok(absolute) = std::path::absolute(&path) {
-			if let Some(exe) = resolve_exe(absolute) {
-				return Some(exe);
-			}
-		}
+	if (raw.contains('/') || raw.contains('\\'))
+		&& let Ok(absolute) = std::path::absolute(&path)
+		&& let Some(exe) = resolve_exe(absolute)
+	{
+		return Some(exe);
 	}
 
 	find_on_path(raw)
@@ -335,15 +334,15 @@ pub fn apply_selector_vars(project: &Project, vars: &mut BTreeMap<String, String
 			.as_deref()
 			.and_then(|key| lang_string(project, key));
 
-		if let (Some(resolved), Some(vendor_id)) = (&resolved, &vendor_id) {
-			if resolved.vendor_id.as_deref() != Some(vendor_id.as_str()) {
-				eprintln!(
-					"warning: preferred {} vendor '{}' not available; using {}",
-					switchable.id,
-					vendor_id,
-					resolved.home.display()
-				);
-			}
+		if let (Some(resolved), Some(vendor_id)) = (&resolved, &vendor_id)
+			&& resolved.vendor_id.as_deref() != Some(vendor_id.as_str())
+		{
+			eprintln!(
+				"warning: preferred {} vendor '{}' not available; using {}",
+				switchable.id,
+				vendor_id,
+				resolved.home.display()
+			);
 		}
 
 		for tool in &switchable.tools {
@@ -362,15 +361,14 @@ pub fn apply_selector_vars(project: &Project, vars: &mut BTreeMap<String, String
 
 			vars.remove(tool);
 
-			if resolved.is_none() {
-				if let Some(name) = desc
+			if resolved.is_none()
+				&& let Some(name) = desc
 					.tools
 					.iter()
 					.find(|descriptor| &descriptor.key == tool)
 					.and_then(|descriptor| descriptor.names.first())
-				{
-					vars.insert(tool.clone(), name.clone());
-				}
+			{
+				vars.insert(tool.clone(), name.clone());
 			}
 		}
 	}
@@ -446,16 +444,16 @@ pub fn probe_home(
 
 	if java_version.is_none() {
 		for tool in tool_descriptors(desc, switchable) {
-			if let Some(exe) = tools.get(&tool.key) {
-				if tool.version_regex_compiled.is_some() {
-					java_version = probe_version(
-						exe,
-						&tool.version_args,
-						tool.version_regex_compiled.as_ref(),
-						false,
-					)?;
-					break;
-				}
+			if let Some(exe) = tools.get(&tool.key)
+				&& tool.version_regex_compiled.is_some()
+			{
+				java_version = probe_version(
+					exe,
+					&tool.version_args,
+					tool.version_regex_compiled.as_ref(),
+					false,
+				)?;
+				break;
 			}
 		}
 	}
