@@ -1,14 +1,16 @@
+use std::collections::HashSet;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use walkdir::WalkDir;
 
 use crate::commands;
 use crate::deps::cache::Cache;
 use crate::lang::command;
 use crate::lang::toolchain;
 use crate::project::Project;
-use crate::utils::fs::clean_dir;
 
 use super::{Conflict, Report};
 
@@ -80,8 +82,39 @@ pub fn sync(
 }
 
 fn materialize(artifacts: &[PathBuf], lib_dir: &Path) -> Result<Vec<String>> {
-	clean_dir(lib_dir)?;
+	let desired = desired_links(artifacts, lib_dir)?;
 
+	ensure_lib_dir(lib_dir)?;
+
+	let desired_dests: HashSet<PathBuf> = desired.iter().map(|(dest, _, _)| dest.clone()).collect();
+
+	for existing in existing_leaves(lib_dir)? {
+		if !desired_dests.contains(&existing) {
+			fs::remove_file(&existing).with_context(|| {
+				format!(
+					"materialize: failed to remove stale: {}",
+					existing.display()
+				)
+			})?;
+		}
+	}
+
+	prune_empty_dirs(lib_dir);
+
+	let mut entries = Vec::new();
+
+	for (dest, source, entry) in &desired {
+		ensure_linked(source, dest)?;
+		entries.push(entry.clone());
+	}
+
+	entries.sort();
+	entries.dedup();
+
+	Ok(entries)
+}
+
+fn desired_links(artifacts: &[PathBuf], lib_dir: &Path) -> Result<Vec<(PathBuf, PathBuf, String)>> {
 	if artifacts.is_empty() {
 		return Ok(Vec::new());
 	}
@@ -93,7 +126,8 @@ fn materialize(artifacts: &[PathBuf], lib_dir: &Path) -> Result<Vec<String>> {
 			cache.root().display()
 		)
 	})?;
-	let mut entries = Vec::new();
+
+	let mut desired = Vec::new();
 
 	for artifact in artifacts {
 		let source = fs::canonicalize(artifact).with_context(|| {
@@ -108,21 +142,120 @@ fn materialize(artifacts: &[PathBuf], lib_dir: &Path) -> Result<Vec<String>> {
 				artifact.display()
 			)
 		})?;
+
 		let dest = lib_dir.join(rel);
-
-		if let Some(parent) = dest.parent() {
-			fs::create_dir_all(parent)
-				.with_context(|| format!("materialize: failed to create: {}", parent.display()))?;
-		}
-
-		link_or_copy(&source, &dest)?;
-		entries.push(slash_path(&Path::new(LIB_DIR).join(rel)));
+		let entry = slash_path(&Path::new(LIB_DIR).join(rel));
+		desired.push((dest, source, entry));
 	}
 
-	entries.sort();
-	entries.dedup();
+	Ok(desired)
+}
 
-	Ok(entries)
+fn ensure_lib_dir(lib_dir: &Path) -> Result<()> {
+	match fs::symlink_metadata(lib_dir) {
+		Ok(meta) if meta.is_dir() => Ok(()),
+		Ok(_) => {
+			fs::remove_file(lib_dir).with_context(|| {
+				format!("materialize: failed to replace: {}", lib_dir.display())
+			})?;
+			fs::create_dir_all(lib_dir)
+				.with_context(|| format!("materialize: failed to create: {}", lib_dir.display()))
+		}
+		Err(error) if error.kind() == std::io::ErrorKind::NotFound => fs::create_dir_all(lib_dir)
+			.with_context(|| format!("materialize: failed to create: {}", lib_dir.display())),
+		Err(error) => Err(error)
+			.with_context(|| format!("materialize: failed to inspect: {}", lib_dir.display())),
+	}
+}
+
+fn existing_leaves(lib_dir: &Path) -> Result<Vec<PathBuf>> {
+	let mut leaves = Vec::new();
+
+	for entry in WalkDir::new(lib_dir)
+		.into_iter()
+		.filter_map(|entry| entry.ok())
+	{
+		if !entry.file_type().is_dir() {
+			leaves.push(entry.path().to_path_buf());
+		}
+	}
+
+	Ok(leaves)
+}
+
+fn prune_empty_dirs(lib_dir: &Path) {
+	let mut dirs: Vec<PathBuf> = WalkDir::new(lib_dir)
+		.into_iter()
+		.filter_map(|entry| entry.ok())
+		.filter(|entry| entry.file_type().is_dir() && entry.path() != lib_dir)
+		.map(|entry| entry.path().to_path_buf())
+		.collect();
+	dirs.sort_by_key(|path| std::cmp::Reverse(path.components().count()));
+
+	for dir in dirs {
+		let _ = fs::remove_dir(&dir);
+	}
+}
+
+fn ensure_linked(source: &Path, dest: &Path) -> Result<()> {
+	if let Ok(meta) = fs::symlink_metadata(dest) {
+		let matches = if meta.file_type().is_symlink() {
+			fs::read_link(dest).ok().as_deref() == Some(source)
+		} else if meta.is_file() {
+			same_content(source, dest)?
+		} else {
+			false
+		};
+
+		if matches {
+			return Ok(());
+		}
+
+		fs::remove_file(dest)
+			.with_context(|| format!("materialize: failed to replace: {}", dest.display()))?;
+	}
+
+	if let Some(parent) = dest.parent() {
+		fs::create_dir_all(parent)
+			.with_context(|| format!("materialize: failed to create: {}", parent.display()))?;
+	}
+
+	link_or_copy(source, dest)
+}
+
+fn same_content(left: &Path, right: &Path) -> Result<bool> {
+	let left_meta = fs::metadata(left)
+		.with_context(|| format!("materialize: failed to inspect: {}", left.display()))?;
+	let right_meta = fs::metadata(right)
+		.with_context(|| format!("materialize: failed to inspect: {}", right.display()))?;
+
+	if left_meta.len() != right_meta.len() {
+		return Ok(false);
+	}
+
+	let mut left_file = fs::File::open(left)
+		.with_context(|| format!("materialize: failed to read: {}", left.display()))?;
+	let mut right_file = fs::File::open(right)
+		.with_context(|| format!("materialize: failed to read: {}", right.display()))?;
+	let mut left_buffer = [0u8; 64 * 1024];
+	let mut right_buffer = [0u8; 64 * 1024];
+
+	loop {
+		let left_read = left_file
+			.read(&mut left_buffer)
+			.with_context(|| format!("materialize: failed to read: {}", left.display()))?;
+		let right_read = right_file
+			.read(&mut right_buffer)
+			.with_context(|| format!("materialize: failed to read: {}", right.display()))?;
+
+		if left_read != right_read || left_buffer[..left_read] != right_buffer[..right_read] {
+			return Ok(false);
+		}
+
+		if left_read == 0 {
+			return Ok(true);
+		}
+	}
 }
 
 fn link_or_copy(source: &Path, dest: &Path) -> Result<()> {
