@@ -1,0 +1,414 @@
+use std::collections::BTreeMap;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::Result;
+
+use crate::lang::descriptor::{LanguageDescriptor, SwitchableDescriptor};
+use crate::lang::detect::{find_all_on_path, is_exe, probe_version, resolve_exe};
+
+#[derive(Debug, Clone)]
+pub struct Installation {
+	pub home: PathBuf,
+	pub tools: BTreeMap<String, PathBuf>,
+	pub java_version: Option<String>,
+	pub java_major: Option<u32>,
+	pub vendor: Option<String>,
+	pub vendor_id: Option<String>,
+	pub source: String,
+}
+
+pub fn discover(
+	desc: &LanguageDescriptor,
+	switchable: &SwitchableDescriptor,
+) -> Result<Vec<Installation>> {
+	let mut candidates: Vec<(PathBuf, String)> = Vec::new();
+
+	for name in &switchable.home_env {
+		let Some(value) = env::var_os(name) else {
+			continue;
+		};
+
+		if let Some(home) = env_candidate(&PathBuf::from(value)) {
+			candidates.push((home, name.clone()));
+		}
+	}
+
+	for dir in standard_dirs() {
+		for home in candidate_homes(&dir) {
+			candidates.push((home, dir.display().to_string()));
+		}
+	}
+
+	for tool in tool_descriptors(desc, switchable) {
+		let Some(name) = tool.names.first() else {
+			continue;
+		};
+
+		for exe in find_all_on_path(name) {
+			let exe = fs::canonicalize(&exe).unwrap_or(exe);
+			candidates.push((home_from_exe(&exe), "PATH".to_string()));
+		}
+	}
+
+	let mut installations: Vec<Installation> = Vec::new();
+
+	for (home, source) in candidates {
+		let Some(installation) = probe_home(desc, switchable, &home, &source)? else {
+			continue;
+		};
+
+		let key = canonical(&installation.home);
+
+		if installations
+			.iter()
+			.any(|existing| canonical(&existing.home) == key)
+		{
+			continue;
+		}
+
+		installations.push(installation);
+	}
+
+	sort_installations(&mut installations);
+
+	Ok(installations)
+}
+
+pub fn from_home(
+	desc: &LanguageDescriptor,
+	switchable: &SwitchableDescriptor,
+	home: &Path,
+) -> Result<Option<Installation>> {
+	let Some(home) = normalize_home(home) else {
+		return Ok(None);
+	};
+
+	probe_home(desc, switchable, &home, "explicit path")
+}
+
+pub fn resolve_selector(
+	installations: &[Installation],
+	major: u32,
+	vendor_id: Option<&str>,
+	java_home: Option<&Path>,
+) -> Option<Installation> {
+	let mut matches: Vec<&Installation> = installations
+		.iter()
+		.filter(|installation| installation.java_major == Some(major))
+		.collect();
+
+	if let Some(vendor_id) = vendor_id {
+		let preferred: Vec<&Installation> = matches
+			.iter()
+			.filter(|installation| installation.vendor_id.as_deref() == Some(vendor_id))
+			.copied()
+			.collect();
+
+		if !preferred.is_empty() {
+			matches = preferred;
+		}
+	}
+
+	if let Some(java_home) = java_home {
+		let java_home = canonical(java_home);
+
+		if let Some(installation) = matches
+			.iter()
+			.find(|installation| canonical(&installation.home) == java_home)
+		{
+			return Some((*installation).clone());
+		}
+	}
+
+	matches.first().map(|installation| (*installation).clone())
+}
+
+pub fn probe_home(
+	desc: &LanguageDescriptor,
+	switchable: &SwitchableDescriptor,
+	home: &Path,
+	source: &str,
+) -> Result<Option<Installation>> {
+	let mut tools: BTreeMap<String, PathBuf> = BTreeMap::new();
+
+	for tool in tool_descriptors(desc, switchable) {
+		let Some(name) = tool.names.first() else {
+			continue;
+		};
+
+		if let Some(exe) = resolve_exe(home.join("bin").join(name)) {
+			tools.insert(tool.key.clone(), exe);
+		}
+	}
+
+	if let Some(exe) = resolve_exe(home.join("bin").join("native-image")) {
+		tools.entry("native-image".to_string()).or_insert(exe);
+	}
+
+	let required: Vec<&str> = tool_descriptors(desc, switchable)
+		.iter()
+		.filter(|tool| tool.required)
+		.map(|tool| tool.key.as_str())
+		.collect();
+
+	if required.is_empty() {
+		if tools.is_empty() {
+			return Ok(None);
+		}
+	} else if required.iter().any(|key| !tools.contains_key(*key)) {
+		return Ok(None);
+	}
+
+	if !looks_like_jdk(home) {
+		return Ok(None);
+	}
+
+	let release = parse_release(&home.join("release"));
+	let mut java_version = release.get("JAVA_VERSION").cloned();
+	let vendor = release
+		.get("IMPLEMENTOR_VERSION")
+		.or_else(|| release.get("IMPLEMENTOR"))
+		.cloned();
+
+	if java_version.is_none() {
+		for tool in tool_descriptors(desc, switchable) {
+			if let Some(exe) = tools.get(&tool.key) {
+				if let Some(pattern) = &tool.version_regex {
+					java_version = probe_version(exe, &tool.version_args, pattern, false)?;
+					break;
+				}
+			}
+		}
+	}
+
+	let vendor_id = vendor_id_from(&[
+		release.get("IMPLEMENTOR_VERSION").map(String::as_str),
+		release.get("IMPLEMENTOR").map(String::as_str),
+		vendor.as_deref(),
+	]);
+
+	Ok(Some(Installation {
+		home: home.to_path_buf(),
+		java_major: java_version.as_deref().and_then(major_from_version),
+		java_version,
+		vendor,
+		vendor_id,
+		tools,
+		source: source.to_string(),
+	}))
+}
+
+pub fn vendor_id_from(parts: &[Option<&str>]) -> Option<String> {
+	let haystack = parts
+		.iter()
+		.filter_map(|part| *part)
+		.map(|part| part.to_ascii_lowercase())
+		.collect::<Vec<_>>()
+		.join(" ");
+
+	let checked: &[(&str, &[&str])] = &[
+		("graalvm", &["graalvm"]),
+		("temurin", &["temurin", "adoptium"]),
+		("corretto", &["corretto"]),
+		("microsoft", &["microsoft"]),
+		("zulu", &["zulu", "azul"]),
+		("homebrew", &["homebrew"]),
+		("oracle", &["oracle"]),
+		("openjdk", &["openjdk"]),
+	];
+
+	for (id, needles) in checked {
+		if needles.iter().any(|needle| haystack.contains(needle)) {
+			return Some(id.to_string());
+		}
+	}
+
+	None
+}
+
+pub fn major_from_version(version: &str) -> Option<u32> {
+	let clean = version
+		.trim()
+		.trim_matches('"')
+		.split('+')
+		.next()
+		.unwrap_or_default();
+	let parts: Vec<&str> = clean.split('.').collect();
+
+	if parts.len() > 1 && parts[0] == "1" {
+		return parts[1].parse().ok();
+	}
+
+	parts.first().and_then(|part| part.parse().ok())
+}
+
+fn tool_descriptors<'a>(
+	desc: &'a LanguageDescriptor,
+	switchable: &SwitchableDescriptor,
+) -> Vec<&'a crate::lang::descriptor::ToolDescriptor> {
+	switchable
+		.tools
+		.iter()
+		.filter_map(|key| desc.tools.iter().find(|tool| &tool.key == key))
+		.collect()
+}
+
+fn looks_like_jdk(home: &Path) -> bool {
+	home.join("release").is_file()
+		|| home.join("lib/modules").exists()
+		|| home.join("lib/server").is_dir()
+}
+
+fn parse_release(path: &Path) -> BTreeMap<String, String> {
+	let mut values = BTreeMap::new();
+	let Ok(text) = fs::read_to_string(path) else {
+		return values;
+	};
+
+	for line in text.lines() {
+		if let Some((key, value)) = line.split_once('=') {
+			values.insert(
+				key.trim().to_string(),
+				value.trim().trim_matches('"').to_string(),
+			);
+		}
+	}
+
+	values
+}
+
+fn canonical(path: &Path) -> PathBuf {
+	fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn sort_installations(installations: &mut [Installation]) {
+	installations.sort_by(|a, b| {
+		b.java_major
+			.cmp(&a.java_major)
+			.then_with(|| {
+				version_key(b.java_version.as_deref()).cmp(&version_key(a.java_version.as_deref()))
+			})
+			.then_with(|| a.vendor.cmp(&b.vendor))
+			.then_with(|| a.home.cmp(&b.home))
+	});
+}
+
+fn version_key(version: Option<&str>) -> Vec<u32> {
+	let Some(version) = version else {
+		return Vec::new();
+	};
+
+	version
+		.split(|ch: char| !ch.is_ascii_digit())
+		.filter_map(|part| part.parse().ok())
+		.collect()
+}
+
+fn env_candidate(value: &Path) -> Option<PathBuf> {
+	if value.is_file() {
+		return Some(home_from_exe(value));
+	}
+
+	normalize_home(value)
+}
+
+fn home_from_exe(exe: &Path) -> PathBuf {
+	let Some(parent) = exe.parent() else {
+		return exe.to_path_buf();
+	};
+
+	if parent.file_name().is_some_and(|name| name == "bin") {
+		parent.parent().unwrap_or(parent).to_path_buf()
+	} else {
+		parent.to_path_buf()
+	}
+}
+
+fn normalize_home(path: &Path) -> Option<PathBuf> {
+	let candidates = [
+		path.to_path_buf(),
+		path.join("Contents/Home"),
+		path.join("libexec/openjdk.jdk/Contents/Home"),
+	];
+
+	for candidate in candidates {
+		if !candidate.is_dir() {
+			continue;
+		}
+
+		if candidate.join("bin").is_dir() {
+			return Some(candidate);
+		}
+	}
+
+	if is_exe(&path.join("bin/java")) || is_exe(&path.join("bin/javac")) {
+		return Some(path.to_path_buf());
+	}
+
+	None
+}
+
+fn candidate_homes(dir: &Path) -> Vec<PathBuf> {
+	let Ok(entries) = fs::read_dir(dir) else {
+		return Vec::new();
+	};
+
+	let mut homes = Vec::new();
+
+	for entry in entries.filter_map(|entry| entry.ok()) {
+		if let Some(home) = normalize_home(&entry.path()) {
+			homes.push(home);
+		}
+	}
+
+	homes
+}
+
+#[cfg(target_os = "macos")]
+fn standard_dirs() -> Vec<PathBuf> {
+	let mut dirs = vec![
+		PathBuf::from("/Library/Java/JavaVirtualMachines"),
+		PathBuf::from("/System/Library/Java/JavaVirtualMachines"),
+		PathBuf::from("/opt/homebrew/opt"),
+		PathBuf::from("/usr/local/opt"),
+	];
+
+	if let Some(home) = env::var_os("HOME") {
+		dirs.push(PathBuf::from(home).join("Library/Java/JavaVirtualMachines"));
+	}
+
+	dirs
+}
+
+#[cfg(target_os = "linux")]
+fn standard_dirs() -> Vec<PathBuf> {
+	vec![PathBuf::from("/usr/lib/jvm"), PathBuf::from("/opt")]
+}
+
+#[cfg(windows)]
+fn standard_dirs() -> Vec<PathBuf> {
+	let Some(program_files) = env::var_os("ProgramFiles") else {
+		return Vec::new();
+	};
+	let root = PathBuf::from(program_files);
+
+	[
+		"Java",
+		"Eclipse Adoptium",
+		"Microsoft",
+		"Amazon Corretto",
+		"BellSoft",
+		"Zulu",
+		"Oracle",
+	]
+	.iter()
+	.map(|name| root.join(name))
+	.collect()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+fn standard_dirs() -> Vec<PathBuf> {
+	Vec::new()
+}
