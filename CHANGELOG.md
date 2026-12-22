@@ -1,3 +1,7 @@
+# Release v0.1.1
+What's new:
+ - Relax CI build restriction to allow for failed builds
+
 # Release v0.1.0
 What's new:
  - `project.toml` overhaul: SDKs are now determined at runtime instead of being statically linked inside project.toml (if version is compliant)
