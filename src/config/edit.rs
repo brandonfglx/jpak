@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -12,6 +13,34 @@ pub fn add(path: &Path, key: &str, version: &str) -> Result<()> {
 	deps_mut(&mut doc)?.insert(key, value(version));
 
 	write(path, doc.to_string().into_bytes())
+}
+
+pub fn set_lang_values(path: &Path, values: &BTreeMap<String, Option<String>>) -> Result<()> {
+	let mut doc = load(path)?;
+	let lang = lang_mut(&mut doc)?;
+	let mut changed = false;
+
+	for (key, val) in values {
+		match val {
+			Some(val) => {
+				if lang.get(key).and_then(Item::as_str) != Some(val.as_str()) {
+					lang.insert(key, value(val.as_str()));
+					changed = true;
+				}
+			}
+			None => {
+				if lang.remove(key).is_some() {
+					changed = true;
+				}
+			}
+		}
+	}
+
+	if changed {
+		write(path, doc.to_string().into_bytes())?;
+	}
+
+	Ok(())
 }
 
 pub fn rm(path: &Path, key: &str) -> Result<bool> {
@@ -30,6 +59,16 @@ fn load(path: &Path) -> Result<DocumentMut> {
 		.with_context(|| format!("load: failed to read: {}", path.display()))?;
 	text.parse::<DocumentMut>()
 		.with_context(|| format!("load: failed to parse: {}", path.display()))
+}
+
+fn lang_mut(doc: &mut DocumentMut) -> Result<&mut dyn TableLike> {
+	if !doc.contains_key("lang") || doc["lang"].is_none() {
+		doc["lang"] = Item::Table(Table::new());
+	}
+
+	doc["lang"]
+		.as_table_like_mut()
+		.context("lang_mut: [lang] must be a TOML table")
 }
 
 fn deps_mut(doc: &mut DocumentMut) -> Result<&mut dyn TableLike> {
