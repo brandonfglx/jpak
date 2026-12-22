@@ -2,11 +2,10 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use toml_edit::{Array, DocumentMut, Item, Table, value};
+use toml_edit::{DocumentMut, Item, Table, value};
 
 use crate::lang::descriptor::LanguageDescriptor;
 use crate::lang::detect::Detection;
-use crate::lang::toolchain;
 use crate::project::PROJECT_CONFIG;
 
 pub const DEFAULT_VERSION: &str = "0.0.1";
@@ -31,7 +30,6 @@ pub fn empty_config(name: &str, version: &str, lang: &str) -> Result<String> {
 
 pub fn descriptor_config(
 	name: &str,
-	version: &str,
 	desc: &LanguageDescriptor,
 	detections: &[Detection],
 ) -> Result<String> {
@@ -39,31 +37,26 @@ pub fn descriptor_config(
 
 	let mut project = Table::new();
 	project["name"] = value(name);
-	project["version"] = value(version);
 	project["lang"] = value(desc.id.as_str());
 	doc["project"] = Item::Table(project);
 
 	let mut paths = Table::new();
-	paths["src"] = value(desc.defaults.src.as_deref().unwrap_or("src"));
-	paths["tests"] = value(desc.defaults.tests.as_deref().unwrap_or("tests"));
-	paths["build"] = value(desc.defaults.build.as_deref().unwrap_or("build"));
-	doc["paths"] = Item::Table(paths);
 
-	let mut lang = Table::new();
-
-	for (key, val) in [
-		("main", desc.defaults.main.as_deref()),
-		("release", desc.defaults.release.as_deref()),
-		("output", desc.defaults.output.as_deref()),
+	for (key, val, default) in [
+		("src", desc.defaults.src.as_deref(), "src"),
+		("tests", desc.defaults.tests.as_deref(), "tests"),
+		("build", desc.defaults.build.as_deref(), "build"),
 	] {
-		if let Some(val) = val {
-			lang[key] = value(val);
+		if let Some(val) = val.filter(|val| *val != default) {
+			paths[key] = value(val);
 		}
 	}
 
-	if !desc.exts.is_empty() {
-		lang["exts"] = value(string_array(&desc.exts));
+	if !paths.is_empty() {
+		doc["paths"] = Item::Table(paths);
 	}
+
+	let mut lang = Table::new();
 
 	let switchable_tools: Vec<&String> = desc
 		.switchables
@@ -72,74 +65,20 @@ pub fn descriptor_config(
 		.collect();
 
 	for detection in detections {
-		if !switchable_tools.contains(&&detection.key) {
-			lang[detection.key.as_str()] = value(detection.invoc.as_str());
+		if switchable_tools.contains(&&detection.key) {
+			continue;
 		}
+
+		lang[detection.key.as_str()] = value(detection.invoc.as_str());
 
 		if let (Some(key), Some(version)) = (&detection.version_key, &detection.version) {
 			lang[key.as_str()] = value(version.as_str());
 		}
 	}
 
-	for switchable in &desc.switchables {
-		let Some(first) = switchable.tools.first() else {
-			continue;
-		};
-		let Some(home) = detections
-			.iter()
-			.find(|detection| &detection.key == first)
-			.and_then(|detection| detection.home.as_deref())
-		else {
-			continue;
-		};
-		let Some(installation) = toolchain::from_home(desc, switchable, home)? else {
-			continue;
-		};
-		let Some(major) = installation.java_major else {
-			continue;
-		};
-
-		if let Some(key) = &switchable.selector_version_key {
-			lang[key.as_str()] = value(major.to_string());
-		}
-
-		if let (Some(key), Some(vendor_id)) =
-			(&switchable.selector_vendor_key, &installation.vendor_id)
-		{
-			lang[key.as_str()] = value(vendor_id.as_str());
-		}
+	if !lang.is_empty() {
+		doc["lang"] = Item::Table(lang);
 	}
-
-	for (toml, cmd) in [
-		("build", "build"),
-		("run", "run"),
-		("test-build", "test-build"),
-		("test", "test"),
-		("pak-build", "pak-build"),
-		("pak", "pak"),
-		("pak-native", "pak-native"),
-	] {
-		if let Some(cmd) = desc.cmds.get(cmd) {
-			lang[toml] = value(string_array(cmd));
-		}
-	}
-
-	for (key, val) in [
-		("test-output", desc.test.output.as_deref()),
-		("test-main", desc.test.main.as_deref()),
-		("pak-output", desc.pak.output.as_deref()),
-		("pak-type", desc.pak.kind.as_deref()),
-	] {
-		if let Some(val) = val {
-			lang[key] = value(val);
-		}
-	}
-
-	if !desc.test.deps.is_empty() {
-		lang["test-deps"] = Item::Table(string_table(&desc.test.deps));
-	}
-
-	doc["lang"] = Item::Table(lang);
 
 	if !desc.repos.is_empty() {
 		doc["repos"] = Item::Table(string_table(&desc.repos));
@@ -236,14 +175,4 @@ pub fn write_config(root: &Path, contents: &str) -> Result<PathBuf> {
 		.with_context(|| format!("failed to rename: {} -> {}", temp.display(), path.display()))?;
 
 	Ok(path)
-}
-
-fn string_array(vals: &[String]) -> Array {
-	let mut arr = Array::new();
-
-	for val in vals {
-		arr.push(val.as_str());
-	}
-
-	arr
 }

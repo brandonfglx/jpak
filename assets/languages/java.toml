@@ -21,9 +21,6 @@ deps = { "org.junit.platform:junit-platform-console-standalone" = "1.11.4" }
 output = "{build}/package"
 type = "app-image"
 
-[repos]
-central = "https://repo1.maven.org/maven2"
-
 [[tools]]
 key = "compiler"
 names = ["javac"]

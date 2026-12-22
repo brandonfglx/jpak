@@ -59,7 +59,7 @@ pub fn run(loc: &Path, lang: Option<String>, force: bool) -> Result<()> {
 	};
 
 	let contents = match &desc {
-		Some(desc) => render::descriptor_config(&name, render::DEFAULT_VERSION, desc, &detects)?,
+		Some(desc) => render::descriptor_config(&name, desc, &detects)?,
 		None => render::empty_config(
 			&name,
 			render::DEFAULT_VERSION,
