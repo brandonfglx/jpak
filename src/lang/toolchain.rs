@@ -3,10 +3,10 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use crate::lang::descriptor::{self, LanguageDescriptor, SwitchableDescriptor};
-use crate::lang::detect::{find_all_on_path, is_exe, probe_version, resolve_exe};
+use crate::lang::detect::{find_all_on_path, find_on_path, is_exe, probe_version, resolve_exe};
 use crate::project::Project;
 
 #[derive(Debug, Clone)]
@@ -170,6 +170,141 @@ pub fn resolve_for_project(
 	)
 }
 
+pub fn native_image_for(
+	project: &Project,
+	desc: &LanguageDescriptor,
+	switchable: &SwitchableDescriptor,
+) -> Result<(Installation, PathBuf)> {
+	let floor = release_major(project, desc, switchable)
+		.or_else(|| selector_for_project(project, switchable).map(|(major, _)| major));
+
+	if let Some(raw) = lang_string(project, "native-image").filter(|raw| !raw.trim().is_empty()) {
+		let raw = raw.trim();
+		let exe = resolve_named_exe(raw).with_context(|| {
+			format!("native_image_for: native-image override not found: {}", raw)
+		})?;
+		let home = home_from_exe(&exe);
+		let installation = from_home(desc, switchable, &home)?.with_context(|| {
+			format!(
+				"native_image_for: native-image override '{}' does not belong to a recognized {} home: {}",
+				exe.display(),
+				switchable.id,
+				home.display()
+			)
+		})?;
+		let major = installation.java_major.with_context(|| {
+			format!(
+				"native_image_for: could not determine Java version of native-image override home: {}",
+				home.display()
+			)
+		})?;
+
+		if let Some(floor) = floor {
+			if major < floor {
+				anyhow::bail!(
+					"native_image_for: native-image override '{}' is Java {} but the project SDK version is {}",
+					exe.display(),
+					major,
+					floor
+				);
+			}
+		}
+
+		if let Some((selector_major, _)) = selector_for_project(project, switchable) {
+			if major != selector_major {
+				eprintln!(
+					"warning: native-image override '{}' is Java {} but the selected {} is Java {}",
+					exe.display(),
+					major,
+					switchable.id,
+					selector_major
+				);
+			}
+		}
+
+		return Ok((installation, exe));
+	}
+
+	let Some(installation) = resolve_for_project(project, desc, switchable)? else {
+		anyhow::bail!(
+			"native_image_for: no {} selected for this project; run `jpak switch {}` or set `native-image` in project.toml",
+			switchable.id,
+			switchable.id
+		);
+	};
+
+	let Some(exe) = installation.tools.get("native-image") else {
+		if installation.vendor_id.as_deref() == Some("graalvm") {
+			anyhow::bail!(
+				"native_image_for: selected {} {} ({}) has no 'native-image'; install it with `gu install native-image` or select a different {}",
+				switchable.id,
+				installation.home.display(),
+				installation.vendor.as_deref().unwrap_or("unknown vendor"),
+				switchable.id
+			);
+		}
+
+		anyhow::bail!(
+			"native_image_for: selected {} {} ({}) has no 'native-image'; run `jpak switch {} graalvm` or set `native-image` in project.toml",
+			switchable.id,
+			installation.home.display(),
+			installation.vendor.as_deref().unwrap_or("unknown vendor"),
+			switchable.id
+		);
+	};
+
+	if let (Some(floor), Some(major)) = (floor, installation.java_major) {
+		if major < floor {
+			anyhow::bail!(
+				"native_image_for: selected {} is Java {} but the project SDK version is {}",
+				switchable.id,
+				major,
+				floor
+			);
+		}
+	}
+
+	Ok((installation.clone(), exe.clone()))
+}
+
+fn resolve_named_exe(raw: &str) -> Option<PathBuf> {
+	let path = PathBuf::from(raw);
+
+	if path.is_absolute() {
+		return resolve_exe(path);
+	}
+
+	if raw.contains('/') || raw.contains('\\') {
+		if let Ok(absolute) = std::path::absolute(&path) {
+			if let Some(exe) = resolve_exe(absolute) {
+				return Some(exe);
+			}
+		}
+	}
+
+	find_on_path(raw)
+}
+
+fn release_major(
+	project: &Project,
+	desc: &LanguageDescriptor,
+	switchable: &SwitchableDescriptor,
+) -> Option<u32> {
+	for tool in &switchable.tools {
+		let key = desc
+			.tools
+			.iter()
+			.find(|descriptor| &descriptor.key == tool)
+			.and_then(|descriptor| descriptor.version_key.as_deref())?;
+
+		if let Some(version) = lang_string(project, key) {
+			return major_from_version(&version);
+		}
+	}
+
+	None
+}
+
 pub fn apply_selector_vars(project: &Project, vars: &mut BTreeMap<String, String>) -> Result<()> {
 	let Some(desc) = descriptor::find(&project.config().project.lang)? else {
 		return Ok(());
@@ -302,11 +437,15 @@ pub fn probe_home(
 		}
 	}
 
-	let vendor_id = vendor_id_from(&[
+	let mut vendor_id = vendor_id_from(&[
 		release.get("IMPLEMENTOR_VERSION").map(String::as_str),
 		release.get("IMPLEMENTOR").map(String::as_str),
 		vendor.as_deref(),
 	]);
+
+	if tools.contains_key("native-image") {
+		vendor_id = Some("graalvm".to_string());
+	}
 
 	Ok(Some(Installation {
 		home: home.to_path_buf(),
