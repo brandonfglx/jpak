@@ -117,6 +117,7 @@ pub fn descriptor_config(
 		("test", "test"),
 		("pak-build", "pak-build"),
 		("pak", "pak"),
+		("pak-native", "pak-native"),
 	] {
 		if let Some(cmd) = desc.cmds.get(cmd) {
 			lang[toml] = value(string_array(cmd));

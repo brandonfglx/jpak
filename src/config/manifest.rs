@@ -49,6 +49,8 @@ pub struct LangConfig {
 	#[serde(default)]
 	pub pak_build: Option<Vec<String>>,
 	#[serde(default)]
+	pub pak_native: Option<Vec<String>>,
+	#[serde(default)]
 	pub pak_type: Option<String>,
 	#[serde(default)]
 	pub pak_output: Option<String>,

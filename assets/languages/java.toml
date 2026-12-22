@@ -127,6 +127,12 @@ pak = [
 	"--app-version", "{version}",
 	"--dest", "{pak_output}",
 ]
+pak-native = [
+	"{native-image}",
+	"-cp", "{run_classpath}",
+	"-H:Name={native_bin}",
+	"{main}",
+]
 
 [[files]]
 path = "src/Main.java"
