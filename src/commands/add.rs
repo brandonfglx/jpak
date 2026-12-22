@@ -28,6 +28,6 @@ pub fn run(name: &str) -> Result<()> {
 	res.lockfile.write(&project.root().join(LOCK_FILE))?;
 
 	println!("\nAdded {}:{}\n", key, version);
-	super::sync(&project, &res.artifacts);
+	super::sync(&project, &res.artifacts, &mut resolver);
 	Ok(())
 }

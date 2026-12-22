@@ -6,6 +6,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 
 use crate::commands::sync_artifacts;
+use crate::deps::resolver::Resolver;
 use crate::ide;
 use crate::lang::descriptor;
 use crate::lang::descriptor::LanguageDescriptor;
@@ -88,7 +89,9 @@ pub fn run(loc: &Path, lang: Option<String>, force: bool) -> Result<()> {
 
 	if desc.as_ref().is_some_and(|desc| desc.ide.is_some()) {
 		match Project::load(root.clone()).and_then(|project| {
-			let artifacts = match sync_artifacts(&project, &[]) {
+			let artifacts = match Resolver::new(&project)
+				.and_then(|mut resolver| sync_artifacts(&project, &[], &mut resolver))
+			{
 				Ok(artifacts) => artifacts,
 				Err(error) => {
 					eprintln!("init: warning: failed to resolve test dependencies: {error:#}");

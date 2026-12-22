@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -151,6 +151,7 @@ impl Resolver {
 		}
 
 		let mut selected: BTreeMap<String, Selected> = BTreeMap::new();
+		let mut warned_conflicts: BTreeSet<(String, String, String)> = BTreeSet::new();
 
 		while let Some(request) = queue.pop_front() {
 			if is_excluded(&request.coord, &request.exclusions) {
@@ -159,7 +160,21 @@ impl Resolver {
 
 			let key = request.coord.key();
 
-			if selected.contains_key(&key) {
+			if let Some(existing) = selected.get(&key) {
+				if let (Some(requested), Some(chosen)) = (
+					request.coord.version.as_deref(),
+					existing.coord.version.as_deref(),
+				) && requested != chosen
+					&& warned_conflicts.insert((
+						key.clone(),
+						requested.to_string(),
+						chosen.to_string(),
+					)) {
+					eprintln!(
+						"resolve: warning: conflicting version for {key}: requested {requested}, using {chosen} (first resolved)"
+					);
+				}
+
 				continue;
 			}
 
@@ -380,14 +395,22 @@ impl Resolver {
 	}
 
 	fn effective(&mut self, coord: &Coordinate) -> Result<Arc<EffectivePom>> {
+		let mut stack = Vec::new();
+		self.effective_cached(coord, &mut stack)
+	}
+
+	fn effective_cached(
+		&mut self,
+		coord: &Coordinate,
+		stack: &mut Vec<String>,
+	) -> Result<Arc<EffectivePom>> {
 		let key = coord.to_string();
 
 		if let Some(eff) = self.effective.get(&key) {
 			return Ok(Arc::clone(eff));
 		}
 
-		let mut stack = Vec::new();
-		let eff = Arc::new(self.effective_inner(coord, &mut stack)?);
+		let eff = Arc::new(self.effective_inner(coord, stack)?);
 
 		self.effective.insert(key, eff.clone());
 
@@ -420,7 +443,7 @@ impl Resolver {
 					version: Some(parent.version.clone()),
 				};
 
-				Some(self.effective_inner(&parent_coord, stack)?)
+				Some(self.effective_cached(&parent_coord, stack)?)
 			}
 			None => None,
 		};
@@ -489,9 +512,9 @@ impl Resolver {
 				artifact: dep.artifact_id,
 				version: Some(version),
 			};
-			let bom = self.effective_inner(&bom_coord, stack)?;
+			let bom = self.effective_cached(&bom_coord, stack)?;
 
-			managed.extend(bom.dep_management);
+			managed.extend(bom.dep_management.clone());
 		}
 
 		for dep in direct {

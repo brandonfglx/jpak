@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 
 use crate::commands::build;
+use crate::deps::resolver::Resolver;
 use crate::lang::command;
 use crate::lang::descriptor::{self, LanguageDescriptor, PakDescriptor};
 use crate::lang::toolchain;
@@ -73,7 +74,8 @@ pub fn pak(project: &Project) -> Result<()> {
 		None
 	};
 
-	let built = build::build(project)?;
+	let mut resolver = Resolver::new(project)?;
+	let built = build::build(project, &mut resolver)?;
 	let main = lang
 		.main
 		.clone()

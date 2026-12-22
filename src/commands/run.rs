@@ -1,6 +1,7 @@
 use anyhow::{Result, bail};
 
 use crate::commands::build;
+use crate::deps::resolver::Resolver;
 use crate::lang::command;
 use crate::project::{PROJECT_CONFIG, Project};
 
@@ -13,7 +14,8 @@ pub fn run(args: &[String]) -> Result<()> {
 		bail!("run: lang is not configured in {}", PROJECT_CONFIG);
 	};
 
-	let built = build::build(&project)?;
+	let mut resolver = Resolver::new(&project)?;
+	let built = build::build(&project, &mut resolver)?;
 	let sources = command::sources(&project)?;
 	let sources_file = command::write_sources(&project, &sources)?;
 	let vars = command::variables(&project, &sources_file, &built.dir, &built.classpath)?;

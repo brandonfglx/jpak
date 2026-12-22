@@ -39,8 +39,9 @@ pub fn run(args: &[String]) -> Result<()> {
 		.or_else(|| test.and_then(|test| test.main.clone()))
 		.filter(|main| !main.trim().is_empty());
 
-	let built = build::build(&project)?;
-	let framework = resolve_framework(&project, test)?;
+	let mut resolver = Resolver::new(&project)?;
+	let built = build::build(&project, &mut resolver)?;
+	let framework = resolve_framework(&project, test, &mut resolver)?;
 	let framework_cp = join_paths(&framework);
 	let test_build_cp = join_classpath(&[
 		built.dir.display().to_string(),
@@ -94,11 +95,11 @@ pub fn run(args: &[String]) -> Result<()> {
 	command::execute(&project, &argv)
 }
 
-pub fn framework_artifacts(project: &Project) -> Result<Vec<PathBuf>> {
+pub fn framework_artifacts(project: &Project, resolver: &mut Resolver) -> Result<Vec<PathBuf>> {
 	let desc = descriptor::find(&project.config().project.lang)?;
 	let test = desc.as_ref().map(|desc| &desc.test);
 
-	resolve_framework(project, test)
+	resolve_framework(project, test, resolver)
 }
 
 pub fn get_test_output(project: &Project) -> Result<PathBuf> {
@@ -119,7 +120,11 @@ fn test_output(project: &Project, test: Option<&TestDescriptor>) -> Result<PathB
 	command::resolve_path(project, raw)
 }
 
-fn resolve_framework(project: &Project, test: Option<&TestDescriptor>) -> Result<Vec<PathBuf>> {
+fn resolve_framework(
+	project: &Project,
+	test: Option<&TestDescriptor>,
+	resolver: &mut Resolver,
+) -> Result<Vec<PathBuf>> {
 	let mut deps = test.map(|test| test.deps.clone()).unwrap_or_default();
 	deps.extend(project.config().lang.test_deps.clone());
 
@@ -127,7 +132,7 @@ fn resolve_framework(project: &Project, test: Option<&TestDescriptor>) -> Result
 		return Ok(Vec::new());
 	}
 
-	let res = Resolver::new(project)?.resolve(&deps)?;
+	let res = resolver.resolve(&deps)?;
 
 	Ok(res.artifacts)
 }

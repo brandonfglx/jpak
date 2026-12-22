@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
+use crate::deps::resolver::Resolver;
 use crate::project::Project;
 
 pub mod add;
@@ -15,9 +16,13 @@ pub mod sync;
 pub mod test;
 pub mod update;
 
-pub(crate) fn sync_artifacts(project: &Project, artifacts: &[PathBuf]) -> Result<Vec<PathBuf>> {
+pub(crate) fn sync_artifacts(
+	project: &Project,
+	artifacts: &[PathBuf],
+	resolver: &mut Resolver,
+) -> Result<Vec<PathBuf>> {
 	let mut artifacts = artifacts.to_vec();
-	artifacts.extend(test::framework_artifacts(project)?);
+	artifacts.extend(test::framework_artifacts(project, resolver)?);
 	artifacts.sort();
 	artifacts.dedup();
 
@@ -25,8 +30,8 @@ pub(crate) fn sync_artifacts(project: &Project, artifacts: &[PathBuf]) -> Result
 }
 
 // Attempts to sync the current project whenever possible - in here to share between add, rm, and sync commands
-pub(crate) fn sync(project: &Project, artifacts: &[PathBuf]) {
-	let artifacts = match sync_artifacts(project, artifacts) {
+pub(crate) fn sync(project: &Project, artifacts: &[PathBuf], resolver: &mut Resolver) {
+	let artifacts = match sync_artifacts(project, artifacts, resolver) {
 		Ok(artifacts) => artifacts,
 		Err(error) => {
 			eprintln!("sync: warning: failed to resolve test dependencies: {error:#}");

@@ -17,14 +17,14 @@ pub struct Output {
 
 pub fn run() -> Result<()> {
 	let project = Project::from_current_dir()?;
-	build(&project)?;
+	let mut resolver = Resolver::new(&project)?;
+	build(&project, &mut resolver)?;
 	Ok(())
 }
 
-pub fn resolve(project: &Project) -> Result<Resolution> {
+pub fn resolve(project: &Project, resolver: &mut Resolver) -> Result<Resolution> {
 	let lock_path = project.root().join(LOCK_FILE);
 	let lockfile = Lockfile::load(&lock_path)?;
-	let mut resolver = Resolver::new(project)?;
 
 	if lockfile.matches(&project.config().deps) {
 		resolver.restore(&lockfile)
@@ -35,14 +35,14 @@ pub fn resolve(project: &Project) -> Result<Resolution> {
 	}
 }
 
-pub fn build(project: &Project) -> Result<Output> {
+pub fn build(project: &Project, resolver: &mut Resolver) -> Result<Output> {
 	let lang = &project.config().lang;
 	let desc = command::descriptor(project)?;
 	let Some(template) = command::template(lang.build.as_deref(), desc.as_deref(), "build") else {
 		bail!("build: build is not configured in {}", PROJECT_CONFIG);
 	};
 
-	let res = resolve(project)?;
+	let res = resolve(project, resolver)?;
 	let classpath = res.classpath();
 
 	fs::create_dir_all(project.build())

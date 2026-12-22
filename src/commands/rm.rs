@@ -16,7 +16,8 @@ pub fn run(name: &str) -> Result<()> {
 		bail!("rm: not a dependency: {}", key);
 	}
 
-	let res = Resolver::new(&project)?.resolve(&deps)?;
+	let mut resolver = Resolver::new(&project)?;
+	let res = resolver.resolve(&deps)?;
 
 	if !edit::rm(&project.config_file(), &key)? {
 		bail!("rm: not a dependency: {}", key);
@@ -25,6 +26,6 @@ pub fn run(name: &str) -> Result<()> {
 	res.lockfile.write(&project.root().join(LOCK_FILE))?;
 
 	println!("\nRemoved {}\n", key);
-	super::sync(&project, &res.artifacts);
+	super::sync(&project, &res.artifacts, &mut resolver);
 	Ok(())
 }

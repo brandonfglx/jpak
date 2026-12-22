@@ -1,14 +1,16 @@
 use anyhow::Result;
 
 use crate::commands::{build, sync_artifacts};
+use crate::deps::resolver::Resolver;
 use crate::ide;
 use crate::project::Project;
 use crate::utils::fs::relative;
 
 pub fn run(force: bool) -> Result<()> {
 	let project = Project::from_current_dir()?;
-	let res = build::resolve(&project)?;
-	let artifacts = sync_artifacts(&project, &res.artifacts)?;
+	let mut resolver = Resolver::new(&project)?;
+	let res = build::resolve(&project, &mut resolver)?;
+	let artifacts = sync_artifacts(&project, &res.artifacts, &mut resolver)?;
 	let report = ide::sync(&project, &artifacts, force, ide::Conflict::Error)?;
 
 	println!("Synced with IDE:");
