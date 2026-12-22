@@ -25,11 +25,23 @@ pub fn pak(project: &Project) -> Result<()> {
 	let pak = desc.as_ref().map(|desc| &desc.pak);
 	let cmds = desc.as_ref().map(|desc| &desc.cmds);
 
-	let Some(template) = lang
-		.pak
-		.as_deref()
-		.or_else(|| cmds.and_then(|cmds| cmds.get("pak").map(Vec::as_slice)))
-	else {
+	let kind = lang
+		.pak_type
+		.clone()
+		.or_else(|| pak.and_then(|pak| pak.kind.clone()))
+		.filter(|kind| !kind.trim().is_empty())
+		.unwrap_or_else(|| DEFAULT_PAK_TYPE.to_string());
+	let native = kind == "native-image";
+
+	let Some(template) = (if native {
+		lang.pak_native
+			.as_deref()
+			.or_else(|| cmds.and_then(|cmds| cmds.get("pak-native").map(Vec::as_slice)))
+	} else {
+		lang.pak
+			.as_deref()
+			.or_else(|| cmds.and_then(|cmds| cmds.get("pak").map(Vec::as_slice)))
+	}) else {
 		bail!("pak: packaging not configured: {}", PROJECT_CONFIG);
 	};
 
@@ -38,6 +50,29 @@ pub fn pak(project: &Project) -> Result<()> {
 		.as_deref()
 		.or_else(|| cmds.and_then(|cmds| cmds.get("pak-build").map(Vec::as_slice)));
 
+	let native_exe = if native {
+		let desc = desc.as_ref().with_context(|| {
+			format!(
+				"pak: native-image packaging requires a language descriptor: {}",
+				PROJECT_CONFIG
+			)
+		})?;
+		let switchable = desc
+			.switchables
+			.iter()
+			.find(|switchable| switchable.tools.iter().any(|tool| tool == "native-image"))
+			.with_context(|| {
+				format!(
+					"pak: native-image packaging is not configured for {} projects: {}",
+					desc.id, PROJECT_CONFIG
+				)
+			})?;
+		let (_, exe) = toolchain::native_image_for(project, desc, switchable)?;
+		Some(exe)
+	} else {
+		None
+	};
+
 	let built = build::build(project)?;
 	let main = lang
 		.main
@@ -45,12 +80,6 @@ pub fn pak(project: &Project) -> Result<()> {
 		.or_else(|| desc.as_ref().and_then(|desc| desc.defaults.main.clone()))
 		.filter(|main| !main.trim().is_empty());
 	let output = pak_output(project, pak)?;
-	let kind = lang
-		.pak_type
-		.clone()
-		.or_else(|| pak.and_then(|pak| pak.kind.clone()))
-		.filter(|kind| !kind.trim().is_empty())
-		.unwrap_or_else(|| DEFAULT_PAK_TYPE.to_string());
 	let name = lang
 		.pak_name
 		.clone()
@@ -74,9 +103,11 @@ pub fn pak(project: &Project) -> Result<()> {
 		);
 	}
 
-	prepare_dir(project, &input)?;
-	prepare_dir(project, &output)?;
-	copy_artifacts(&built.artifacts, &input)?;
+	if !native {
+		prepare_dir(project, &input)?;
+		prepare_dir(project, &output)?;
+		copy_artifacts(&built.artifacts, &input)?;
+	}
 
 	let sources = command::sources(project)?;
 	let sources_file = command::write_sources(project, &sources)?;
@@ -84,6 +115,32 @@ pub fn pak(project: &Project) -> Result<()> {
 
 	if let Some(main) = main {
 		vars.insert("main".to_string(), main);
+	}
+
+	if let Some(exe) = &native_exe {
+		prepare_dir(project, &output)?;
+		let bin = output.join(safe_name(&name));
+
+		for candidate in [bin.clone(), bin.with_extension("exe")] {
+			if candidate.is_file() {
+				fs::remove_file(&candidate)
+					.with_context(|| format!("pak: failed to remove: {}", candidate.display()))?;
+			}
+		}
+
+		vars.insert("native-image".to_string(), exe.display().to_string());
+		vars.insert("native_bin".to_string(), bin.display().to_string());
+
+		let argv = command::expand_argv(project, template, &vars, &sources)?;
+		command::execute(project, &argv)?;
+
+		let produced = [bin.clone(), bin.with_extension("exe")]
+			.into_iter()
+			.find(|candidate| candidate.is_file())
+			.with_context(|| format!("pak: unable to build: {}", bin.display()))?;
+
+		println!("Packaged '{}' at {}", name, produced.display());
+		return Ok(());
 	}
 
 	for key in ["archiver", "packager"] {
