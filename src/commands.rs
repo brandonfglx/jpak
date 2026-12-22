@@ -7,6 +7,10 @@ use crate::project::Project;
 
 pub mod add;
 pub mod build;
+pub mod cache;
+pub mod clean;
+pub mod deps;
+pub mod doctor;
 pub mod init;
 pub mod pak;
 pub mod rm;

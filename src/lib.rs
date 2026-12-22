@@ -27,6 +27,10 @@ pub fn run() -> anyhow::Result<()> {
 		Command::Run { args } => commands::run::run(start, &args),
 		Command::Test { args } => commands::test::run(start, &args),
 		Command::Sync { force } => commands::sync::run(start, force),
+		Command::Cache { clean } => commands::cache::run(clean),
+		Command::Clean {} => commands::clean::run(start),
+		Command::Deps {} => commands::deps::run(start),
+		Command::Doctor { fix } => commands::doctor::run(start, fix),
 		Command::Pak { kind, name, output } => {
 			commands::pak::run(start, commands::pak::PakOptions { kind, name, output })
 		}

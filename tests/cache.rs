@@ -3,7 +3,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
-use std::process::id as process_id;
+use std::process::{Command, id as process_id};
 use std::sync::{Arc, Mutex};
 
 use jpak::deps::cache::Cache;
@@ -206,4 +206,50 @@ fn restore_evicts_corrupt_entry_and_attempts_refetch() {
 	assert!(!jar_path.exists(), "corrupt entry must be evicted");
 
 	let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn cache_command_reports_and_cleans() {
+	let root = temp_root("command");
+	let cache_root = root.join("jpak-cache");
+	fs::create_dir_all(cache_root.join("maven2/com/example/a/1.0")).unwrap();
+	fs::write(
+		cache_root.join("maven2/com/example/a/1.0/a-1.0.jar"),
+		vec![0u8; 100],
+	)
+	.unwrap();
+	fs::write(
+		cache_root.join("maven2/com/example/a/1.0/a-1.0.pom"),
+		vec![0u8; 23],
+	)
+	.unwrap();
+
+	let run_cache = |clean: bool| {
+		let mut command = Command::new(env!("CARGO_BIN_EXE_jpak"));
+		command.arg("cache").env("JPAK_CACHE", &cache_root);
+		if clean {
+			command.arg("--clean");
+		}
+		let output = command.output().unwrap();
+		assert!(
+			output.status.success(),
+			"{}",
+			String::from_utf8_lossy(&output.stderr)
+		);
+		String::from_utf8_lossy(&output.stdout).into_owned()
+	};
+
+	let info = run_cache(false);
+	assert!(info.contains("2 files"), "{info}");
+	assert!(info.contains("123 B"), "{info}");
+	assert!(info.contains(&cache_root.display().to_string()), "{info}");
+
+	let cleaned = run_cache(true);
+	assert!(cleaned.contains("Removed cache"), "{cleaned}");
+	assert!(!cache_root.exists());
+
+	let again = run_cache(true);
+	assert!(again.contains("already empty"), "{again}");
+
+	let _ = fs::remove_dir_all(&root);
 }

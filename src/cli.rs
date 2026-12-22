@@ -44,6 +44,16 @@ pub enum Command {
 		#[arg(long, short)]
 		force: bool,
 	},
+	Cache {
+		#[arg(long)]
+		clean: bool,
+	},
+	Clean {},
+	Deps {},
+	Doctor {
+		#[arg(long)]
+		fix: bool,
+	},
 	Pak {
 		#[arg(long = "type", value_name = "TYPE")]
 		kind: Option<String>,
