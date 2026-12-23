@@ -1,3 +1,7 @@
+# Release v0.1.2
+What's new:
+ - Fix `native-image` not being found when using Oracle's GraalVM build for GitHub Runners
+
 # Release v0.1.1
 What's new:
  - Relax CI build restriction to allow for failed builds
