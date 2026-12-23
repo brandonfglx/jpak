@@ -160,10 +160,12 @@ pub(crate) fn resolve_exe(path: PathBuf) -> Option<PathBuf> {
 
 	#[cfg(windows)]
 	{
-		let path = path.with_extension("exe");
+		for ext in ["exe", "cmd", "bat"] {
+			let candidate = path.with_extension(ext);
 
-		if is_exe(&path) {
-			return Some(path);
+			if is_exe(&candidate) {
+				return Some(candidate);
+			}
 		}
 	}
 

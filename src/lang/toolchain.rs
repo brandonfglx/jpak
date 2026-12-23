@@ -464,7 +464,7 @@ pub fn probe_home(
 		vendor.as_deref(),
 	]);
 
-	if tools.contains_key("native-image") {
+	if tools.contains_key("native-image") || release.contains_key("GRAALVM_VERSION") {
 		vendor_id = Some("graalvm".to_string());
 	}
 
