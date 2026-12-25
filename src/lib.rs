@@ -37,6 +37,21 @@ pub fn run() -> anyhow::Result<()> {
 		Command::Switch { attribute, value } => {
 			commands::switch::run(start, attribute.as_deref(), value.as_deref())
 		}
-		Command::Update { yes, check } => commands::update::run(yes, check),
+		Command::Update {
+			targets,
+			yes,
+			check,
+			no_self,
+			no_deps,
+		} => commands::update::run(
+			start,
+			commands::update::UpdateOptions {
+				targets,
+				yes,
+				check,
+				no_self,
+				no_deps,
+			},
+		),
 	}
 }

@@ -78,6 +78,65 @@ fn switch_attribute_is_optional() {
 	}
 }
 
+#[test]
+fn update_defaults_to_all_deps_and_self() {
+	let cli = parse(&["jpak", "update"]);
+
+	match cli.command {
+		CliCommand::Update {
+			targets,
+			yes,
+			check,
+			no_self,
+			no_deps,
+		} => {
+			assert!(targets.is_empty());
+			assert!(!yes);
+			assert!(!check);
+			assert!(!no_self);
+			assert!(!no_deps);
+		}
+		other => panic!("expected update, got {other:?}"),
+	}
+}
+
+#[test]
+fn update_accepts_multiple_targets_and_flags() {
+	let cli = parse(&[
+		"jpak",
+		"update",
+		"com.example:a",
+		"org.example:b",
+		"-y",
+		"--check",
+		"--no-self",
+	]);
+
+	match cli.command {
+		CliCommand::Update {
+			targets,
+			yes,
+			check,
+			no_self,
+			no_deps,
+		} => {
+			assert_eq!(targets, ["com.example:a", "org.example:b"]);
+			assert!(yes);
+			assert!(check);
+			assert!(no_self);
+			assert!(!no_deps);
+		}
+		other => panic!("expected update, got {other:?}"),
+	}
+}
+
+#[test]
+fn update_rejects_no_self_with_no_deps() {
+	let result = Cli::try_parse_from(["jpak", "update", "--no-self", "--no-deps"]);
+
+	assert!(result.is_err());
+}
+
 fn temp_root(name: &str) -> PathBuf {
 	let root = std::env::temp_dir().join(format!("jpak-cli-test-{}-{name}", process_id()));
 	let _ = fs::remove_dir_all(&root);

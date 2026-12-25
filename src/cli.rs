@@ -177,15 +177,26 @@ pub enum Command {
 	},
 
 	#[command(
-		about = "Update jpak itself",
-		long_about = "Checks GitHub releases for a newer jpak, downloads the matching release archive, verifies its SHA256 checksum and reported version, and replaces the current executable."
+		about = "Update dependencies and jpak itself",
+		long_about = "Updates the project's dependencies in [deps] to their latest versions and updates jpak itself to the latest GitHub release. Pass group:artifact arguments to update only those dependencies; omit them to update all of them. Use --no-self or --no-deps to run only one half, and --check to report available updates without changing anything."
 	)]
 	Update {
-		/// Skip the confirmation prompt
+		#[arg(
+			value_name = "GROUP:ARTIFACT",
+			help = "Only update these dependencies (group:artifact); omit to update all dependencies"
+		)]
+		targets: Vec<String>,
+		/// Skip the confirmation prompt for the jpak self-update
 		#[arg(long, short)]
 		yes: bool,
-		/// Only check for a newer release, do not download or install it
+		/// Only report available updates; do not download or install them
 		#[arg(long)]
 		check: bool,
+		/// Skip updating jpak itself
+		#[arg(long, conflicts_with = "no_deps")]
+		no_self: bool,
+		/// Skip updating dependencies
+		#[arg(long)]
+		no_deps: bool,
 	},
 }

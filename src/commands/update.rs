@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 use std::env;
 use std::fs::File;
 use std::io::{self, BufRead, Read, Write};
@@ -9,6 +10,9 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+
+use crate::deps::coordinate::Coordinate;
+use crate::project::Project;
 
 #[cfg(not(windows))]
 use std::os::unix::fs::PermissionsExt;
@@ -66,7 +70,91 @@ struct Options {
 	check: bool,
 }
 
-pub fn run(yes: bool, check: bool) -> Result<()> {
+#[derive(Debug, Clone, Default)]
+pub struct UpdateOptions {
+	pub targets: Vec<String>,
+	pub yes: bool,
+	pub check: bool,
+	pub no_self: bool,
+	pub no_deps: bool,
+}
+
+pub fn run(start: &Path, options: UpdateOptions) -> Result<()> {
+	let targets = parse_targets(&options.targets)?;
+
+	if options.no_deps && !targets.is_empty() {
+		bail!(
+			"update: --no-deps cannot be combined with dependency arguments: {}",
+			targets
+				.iter()
+				.map(Coordinate::key)
+				.collect::<Vec<_>>()
+				.join(", ")
+		);
+	}
+
+	if !targets.is_empty() {
+		let project = Project::discover(start)
+			.context("update: cannot update dependencies outside a jpak project")?;
+		validate_targets(&project, &targets)?;
+	}
+
+	if options.no_self {
+		return Ok(());
+	}
+
+	update_self(options.yes, options.check)
+}
+
+fn parse_targets(inputs: &[String]) -> Result<Vec<Coordinate>> {
+	let mut targets = Vec::new();
+	let mut seen = BTreeSet::new();
+	let mut errors = Vec::new();
+
+	for input in inputs {
+		match Coordinate::parse(input) {
+			Ok(coord) if coord.version.is_some() => {
+				errors.push(format!(
+					"{input}: expected group:artifact without a version"
+				));
+			}
+			Ok(coord) => {
+				if seen.insert(coord.key()) {
+					targets.push(coord);
+				}
+			}
+			Err(error) => errors.push(format!("{input}: {error:#}")),
+		}
+	}
+
+	if !errors.is_empty() {
+		bail!(
+			"update: invalid dependency arguments: {}",
+			errors.join("; ")
+		);
+	}
+
+	Ok(targets)
+}
+
+fn validate_targets(project: &Project, targets: &[Coordinate]) -> Result<()> {
+	let unknown: Vec<String> = targets
+		.iter()
+		.map(Coordinate::key)
+		.filter(|key| !project.config().deps.contains_key(key))
+		.collect();
+
+	if !unknown.is_empty() {
+		bail!(
+			"update: not dependencies of this project: {}",
+			unknown.join(", ")
+		);
+	}
+
+	Ok(())
+}
+
+fn update_self(yes: bool, check: bool) -> Result<()> {
 	let exe = env::current_exe().context("update: failed to locate current executable")?;
 	let mut input = io::stdin().lock();
 	let mut output = io::stdout().lock();
@@ -604,6 +692,70 @@ mod tests {
 				"expected {raw:?} to be rejected"
 			);
 		}
+	}
+
+	#[test]
+	fn parses_and_dedupes_targets() {
+		let inputs = vec![
+			"com.example:a".to_string(),
+			"org.example:b".to_string(),
+			"com.example:a".to_string(),
+		];
+		let targets = parse_targets(&inputs).unwrap();
+
+		assert_eq!(targets.len(), 2);
+		assert_eq!(targets[0].key(), "com.example:a");
+		assert_eq!(targets[1].key(), "org.example:b");
+		assert!(targets.iter().all(|target| target.version.is_none()));
+		assert!(parse_targets(&[]).unwrap().is_empty());
+	}
+
+	#[test]
+	fn rejects_versioned_and_malformed_targets_together() {
+		let inputs = vec!["com.example:a:1.2".to_string(), "nocolon".to_string()];
+		let error = parse_targets(&inputs).unwrap_err().to_string();
+
+		assert!(error.contains("com.example:a:1.2"), "{error}");
+		assert!(error.contains("expected group:artifact"), "{error}");
+		assert!(error.contains("nocolon"), "{error}");
+	}
+
+	#[test]
+	fn validates_targets_against_project_deps() {
+		let dir = temp_dir("targets");
+		std::fs::write(
+			dir.join("project.toml"),
+			"[project]\nname = \"demo\"\nlang = \"custom\"\n\n[deps]\n\"com.example:a\" = \"1.0\"\n",
+		)
+		.unwrap();
+		let project = Project::load(&dir).unwrap();
+		let known = parse_targets(&["com.example:a".to_string()]).unwrap();
+		let unknown = parse_targets(&["com.example:missing".to_string()]).unwrap();
+
+		validate_targets(&project, &known).unwrap();
+		let error = validate_targets(&project, &unknown)
+			.unwrap_err()
+			.to_string();
+		assert!(error.contains("com.example:missing"), "{error}");
+
+		let _ = std::fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn rejects_no_deps_with_targets() {
+		let error = run(
+			Path::new("."),
+			UpdateOptions {
+				targets: vec!["com.example:a".to_string()],
+				no_deps: true,
+				..UpdateOptions::default()
+			},
+		)
+		.unwrap_err()
+		.to_string();
+
+		assert!(error.contains("--no-deps"), "{error}");
+		assert!(error.contains("com.example:a"), "{error}");
 	}
 
 	#[test]
