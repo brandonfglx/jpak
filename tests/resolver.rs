@@ -7,6 +7,7 @@ use std::process::{Command, id as process_id};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use jpak::deps::cache::Cache;
 use jpak::deps::lockfile::Lockfile;
 use jpak::deps::resolver::Resolver;
 use jpak::project::Project;
@@ -129,13 +130,7 @@ fn parent_and_bom_managed_versions_resolve_from_cache() {
 
 	let project = Project::load(&project_root).unwrap();
 
-	unsafe {
-		std::env::set_var("JPAK_CACHE", &cache_root);
-	}
-	let mut resolver = Resolver::new(&project).unwrap();
-	unsafe {
-		std::env::remove_var("JPAK_CACHE");
-	}
+	let mut resolver = Resolver::with_cache(&project, Cache::at(&cache_root)).unwrap();
 
 	let direct = BTreeMap::from([("com.example:a".to_string(), "1.0".to_string())]);
 	let resolution = resolver.resolve(&direct).unwrap();
@@ -336,13 +331,7 @@ fn resolve_downloads_artifacts_concurrently() {
 
 	let project = Project::load(&project_root).unwrap();
 
-	unsafe {
-		std::env::set_var("JPAK_CACHE", &cache_root);
-	}
-	let mut resolver = Resolver::new(&project).unwrap();
-	unsafe {
-		std::env::remove_var("JPAK_CACHE");
-	}
+	let mut resolver = Resolver::with_cache(&project, Cache::at(&cache_root)).unwrap();
 
 	let direct: BTreeMap<String, String> = (0..6)
 		.map(|index| (format!("com.example:leaf{index}"), "1.0".to_string()))

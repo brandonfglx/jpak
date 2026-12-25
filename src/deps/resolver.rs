@@ -93,7 +93,10 @@ pub struct Resolver {
 
 impl Resolver {
 	pub fn new(project: &Project) -> Result<Self> {
-		let cache = Cache::new()?;
+		Self::with_cache(project, Cache::new()?)
+	}
+
+	pub fn with_cache(project: &Project, cache: Cache) -> Result<Self> {
 		let mut repos = Vec::new();
 
 		for (name, url) in &project.config().repos {

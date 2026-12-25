@@ -24,6 +24,16 @@ pub fn sync(
 	force: bool,
 	conflict: Conflict,
 ) -> Result<Report> {
+	sync_with_cache(project, artifacts, force, conflict, &Cache::new()?)
+}
+
+pub fn sync_with_cache(
+	project: &Project,
+	artifacts: &[PathBuf],
+	force: bool,
+	conflict: Conflict,
+	cache: &Cache,
+) -> Result<Report> {
 	let root = project.root();
 	let project_file = root.join(".project");
 	let cp_file = root.join(".classpath");
@@ -50,7 +60,7 @@ pub fn sync(
 	}
 
 	let lib_dir = root.join(LIB_DIR);
-	let libs = materialize(artifacts, &lib_dir)?;
+	let libs = materialize(artifacts, &lib_dir, cache)?;
 
 	let src = rel_path(project, &project.src())?;
 	let tests = rel_path(project, &project.tests())?;
@@ -81,8 +91,8 @@ pub fn sync(
 	})
 }
 
-fn materialize(artifacts: &[PathBuf], lib_dir: &Path) -> Result<Vec<String>> {
-	let desired = desired_links(artifacts, lib_dir)?;
+fn materialize(artifacts: &[PathBuf], lib_dir: &Path, cache: &Cache) -> Result<Vec<String>> {
+	let desired = desired_links(artifacts, lib_dir, cache)?;
 
 	ensure_lib_dir(lib_dir)?;
 
@@ -114,12 +124,15 @@ fn materialize(artifacts: &[PathBuf], lib_dir: &Path) -> Result<Vec<String>> {
 	Ok(entries)
 }
 
-fn desired_links(artifacts: &[PathBuf], lib_dir: &Path) -> Result<Vec<(PathBuf, PathBuf, String)>> {
+fn desired_links(
+	artifacts: &[PathBuf],
+	lib_dir: &Path,
+	cache: &Cache,
+) -> Result<Vec<(PathBuf, PathBuf, String)>> {
 	if artifacts.is_empty() {
 		return Ok(Vec::new());
 	}
 
-	let cache = Cache::new()?;
 	let cache_root = fs::canonicalize(cache.root().join("maven2")).with_context(|| {
 		format!(
 			"materialize: failed to resolve cache directory: {}",

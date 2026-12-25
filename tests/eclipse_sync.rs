@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::id as process_id;
 use std::time::SystemTime;
 
+use jpak::deps::cache::Cache;
 use jpak::ide::{self, Conflict};
 use jpak::project::Project;
 
@@ -54,12 +55,11 @@ fn sync_materializes_incrementally() {
 
 	let project = Project::load(&project_root).unwrap();
 
-	unsafe {
-		std::env::set_var("JPAK_CACHE", &cache_root);
-	}
+	let cache = Cache::at(&cache_root);
 
-	let sync =
-		|artifacts: &[PathBuf]| ide::sync(&project, artifacts, false, Conflict::Error).unwrap();
+	let sync = |artifacts: &[PathBuf]| {
+		ide::sync_with_cache(&project, artifacts, false, Conflict::Error, &cache).unwrap()
+	};
 
 	let report = sync(std::slice::from_ref(&artifact_a));
 	assert_eq!(report.libs, 1);
@@ -102,10 +102,6 @@ fn sync_materializes_incrementally() {
 	assert!(!dest_b.exists());
 	assert!(lib_dir.is_dir());
 	assert!(fs::read_dir(&lib_dir).unwrap().next().is_none());
-
-	unsafe {
-		std::env::remove_var("JPAK_CACHE");
-	}
 
 	let _ = fs::remove_dir_all(&base);
 }

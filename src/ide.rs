@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 
+use crate::deps::cache::Cache;
 use crate::lang::descriptor;
 use crate::project::Project;
 
@@ -27,11 +28,21 @@ pub fn sync(
 	force: bool,
 	conflict: Conflict,
 ) -> Result<Report> {
+	sync_with_cache(project, artifacts, force, conflict, &Cache::new()?)
+}
+
+pub fn sync_with_cache(
+	project: &Project,
+	artifacts: &[PathBuf],
+	force: bool,
+	conflict: Conflict,
+	cache: &Cache,
+) -> Result<Report> {
 	let desc = descriptor::find(&project.config().project.lang)?
 		.with_context(|| format!("sync: unknown language: {}", project.config().project.lang))?;
 
 	match desc.ide.as_deref() {
-		Some("eclipse") => eclipse::sync(project, artifacts, force, conflict),
+		Some("eclipse") => eclipse::sync_with_cache(project, artifacts, force, conflict, cache),
 		Some(other) => bail!("sync: unsupported IDE: {}", other),
 		None => bail!("sync: undefined language: {}", desc.id),
 	}

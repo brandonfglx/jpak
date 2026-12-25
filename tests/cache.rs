@@ -189,17 +189,9 @@ fn restore_evicts_corrupt_entry_and_attempts_refetch() {
 		}],
 	};
 
-	unsafe {
-		std::env::set_var("JPAK_CACHE", &cache_root);
-	}
-
 	let project = Project::load(&project_root).unwrap();
-	let mut resolver = Resolver::new(&project).unwrap();
+	let mut resolver = Resolver::with_cache(&project, Cache::at(&cache_root)).unwrap();
 	let error = resolver.restore(&lockfile).expect_err("restore must fail");
-
-	unsafe {
-		std::env::remove_var("JPAK_CACHE");
-	}
 
 	let message = format!("{error:#}");
 	assert!(message.contains("failed to fetch"), "{message}");
