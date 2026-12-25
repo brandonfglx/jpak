@@ -90,7 +90,7 @@ impl Project {
 	}
 }
 
-fn find_root(start: &Path) -> Result<PathBuf> {
+pub(crate) fn find_root(start: &Path) -> Result<PathBuf> {
 	let mut current = std::path::absolute(start)
 		.with_context(|| format!("find_root: failed to resolve: {}", start.display()))?;
 

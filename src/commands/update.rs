@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs::File;
 use std::io::{self, BufRead, Read, Write};
@@ -11,8 +11,11 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use crate::config::edit;
 use crate::deps::coordinate::Coordinate;
-use crate::project::Project;
+use crate::deps::lockfile::LOCK_FILE;
+use crate::deps::resolver::Resolver;
+use crate::project::{self, Project};
 
 #[cfg(not(windows))]
 use std::os::unix::fs::PermissionsExt;
@@ -99,11 +102,25 @@ pub fn run(start: &Path, options: UpdateOptions) -> Result<()> {
 		validate_targets(&project, &targets)?;
 	}
 
-	if options.no_self {
-		return Ok(());
+	let mut errors = Vec::new();
+
+	if !options.no_deps
+		&& let Err(error) = update_deps(start, &targets, options.check)
+	{
+		errors.push(format!("{error:#}"));
 	}
 
-	update_self(options.yes, options.check)
+	if !options.no_self
+		&& let Err(error) = update_self(options.yes, options.check)
+	{
+		errors.push(format!("{error:#}"));
+	}
+
+	if !errors.is_empty() {
+		bail!("update: {}", errors.join("; "));
+	}
+
+	Ok(())
 }
 
 fn parse_targets(inputs: &[String]) -> Result<Vec<Coordinate>> {
@@ -150,6 +167,134 @@ fn validate_targets(project: &Project, targets: &[Coordinate]) -> Result<()> {
 			unknown.join(", ")
 		);
 	}
+
+	Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DepUpdate {
+	key: String,
+	current: String,
+	latest: String,
+}
+
+fn plan_updates<F>(
+	deps: &BTreeMap<String, String>,
+	candidates: &[String],
+	latest: &mut F,
+) -> Result<Vec<DepUpdate>>
+where
+	F: FnMut(&Coordinate) -> Result<String>,
+{
+	let mut plan = Vec::new();
+	let mut errors = Vec::new();
+
+	for key in candidates {
+		let Some(current) = deps.get(key) else {
+			errors.push(format!("{key}: not a dependency"));
+			continue;
+		};
+
+		let coord = match Coordinate::parse(key) {
+			Ok(coord) => coord,
+			Err(error) => {
+				errors.push(format!("{key}: {error:#}"));
+				continue;
+			}
+		};
+
+		match latest(&coord) {
+			Ok(version) if &version != current => plan.push(DepUpdate {
+				key: key.clone(),
+				current: current.clone(),
+				latest: version,
+			}),
+			Ok(_) => {}
+			Err(error) => errors.push(format!("{key}: {error:#}")),
+		}
+	}
+
+	if !errors.is_empty() {
+		bail!(
+			"update: failed to fetch latest versions: {}",
+			errors.join("; ")
+		);
+	}
+
+	Ok(plan)
+}
+
+fn update_deps(start: &Path, targets: &[Coordinate], check: bool) -> Result<()> {
+	let project = match Project::discover(start) {
+		Ok(project) => project,
+		Err(error) => {
+			if targets.is_empty() && project::find_root(start).is_err() {
+				println!("update: not in a jpak project, skipping dependency update");
+				return Ok(());
+			}
+
+			return Err(error);
+		}
+	};
+
+	if !targets.is_empty() {
+		validate_targets(&project, targets)?;
+	}
+
+	let candidates: Vec<String> = if targets.is_empty() {
+		project.config().deps.keys().cloned().collect()
+	} else {
+		targets.iter().map(Coordinate::key).collect()
+	};
+
+	if candidates.is_empty() {
+		println!("update: no dependencies to update");
+		return Ok(());
+	}
+
+	let mut resolver = Resolver::new(&project)?;
+	let plan = {
+		let mut latest = |coord: &Coordinate| resolver.latest(coord);
+		plan_updates(&project.config().deps, &candidates, &mut latest)?
+	};
+
+	if plan.is_empty() {
+		println!("update: all dependencies are up to date");
+		return Ok(());
+	}
+
+	if check {
+		for update in &plan {
+			println!(
+				"Update available: {} {} -> {}",
+				update.key, update.current, update.latest
+			);
+		}
+
+		return Ok(());
+	}
+
+	let mut deps = project.config().deps.clone();
+	let mut versions = BTreeMap::new();
+
+	for update in &plan {
+		deps.insert(update.key.clone(), update.latest.clone());
+		versions.insert(update.key.clone(), update.latest.clone());
+	}
+
+	let res = resolver.resolve(&deps)?;
+
+	edit::set_deps(&project.config_file(), &versions)?;
+	res.lockfile.write(&project.root().join(LOCK_FILE))?;
+
+	for update in &plan {
+		println!(
+			"Updated {} {} -> {}",
+			update.key, update.current, update.latest
+		);
+	}
+
+	super::sync(&project, &res.artifacts, &mut resolver);
 
 	Ok(())
 }
@@ -756,6 +901,62 @@ mod tests {
 
 		assert!(error.contains("--no-deps"), "{error}");
 		assert!(error.contains("com.example:a"), "{error}");
+	}
+
+	#[test]
+	fn plans_only_changed_candidates() {
+		let deps = BTreeMap::from([
+			("com.example:a".to_string(), "1.0".to_string()),
+			("com.example:b".to_string(), "1.0".to_string()),
+			("com.example:c".to_string(), "1.0".to_string()),
+		]);
+		let candidates = vec!["com.example:a".to_string(), "com.example:b".to_string()];
+		let mut latest = |coord: &Coordinate| match coord.artifact.as_str() {
+			"a" => Ok("2.0".to_string()),
+			_ => Ok("1.0".to_string()),
+		};
+
+		let plan = plan_updates(&deps, &candidates, &mut latest).unwrap();
+
+		assert_eq!(
+			plan,
+			[DepUpdate {
+				key: "com.example:a".to_string(),
+				current: "1.0".to_string(),
+				latest: "2.0".to_string(),
+			}]
+		);
+	}
+
+	#[test]
+	fn plan_collects_latest_failures() {
+		let deps = BTreeMap::from([
+			("com.example:a".to_string(), "1.0".to_string()),
+			("com.example:c".to_string(), "1.0".to_string()),
+		]);
+		let candidates = deps.keys().cloned().collect::<Vec<_>>();
+		let mut latest = |coord: &Coordinate| match coord.artifact.as_str() {
+			"a" => Ok("2.0".to_string()),
+			artifact => Err(anyhow::anyhow!("boom {artifact}")),
+		};
+
+		let error = plan_updates(&deps, &candidates, &mut latest)
+			.unwrap_err()
+			.to_string();
+
+		assert!(error.contains("com.example:c"), "{error}");
+		assert!(error.contains("boom c"), "{error}");
+	}
+
+	#[test]
+	fn plan_with_no_candidates_is_empty() {
+		let mut latest = |_: &Coordinate| Ok("2.0".to_string());
+
+		assert!(
+			plan_updates(&BTreeMap::new(), &[], &mut latest)
+				.unwrap()
+				.is_empty()
+		);
 	}
 
 	#[test]
