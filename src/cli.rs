@@ -186,17 +186,20 @@ pub enum Command {
 			help = "Only update these dependencies (group:artifact); omit to update all dependencies"
 		)]
 		targets: Vec<String>,
-		/// Skip the confirmation prompt for the jpak self-update
-		#[arg(long, short)]
+		#[arg(
+			long,
+			short,
+			help = "Skip the confirmation prompt for the jpak self-update"
+		)]
 		yes: bool,
-		/// Only report available updates; do not download or install them
-		#[arg(long)]
+		#[arg(
+			long,
+			help = "Only report available updates; do not download or install them"
+		)]
 		check: bool,
-		/// Skip updating jpak itself
-		#[arg(long, conflicts_with = "no_deps")]
+		#[arg(long, conflicts_with = "no_deps", help = "Skip updating jpak itself")]
 		no_self: bool,
-		/// Skip updating dependencies
-		#[arg(long)]
+		#[arg(long, help = "Skip updating dependencies")]
 		no_deps: bool,
 	},
 }

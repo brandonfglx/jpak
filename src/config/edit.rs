@@ -15,6 +15,29 @@ pub fn add(path: &Path, key: &str, version: &str) -> Result<()> {
 	write(path, doc.to_string().into_bytes())
 }
 
+pub fn set_deps(path: &Path, versions: &BTreeMap<String, String>) -> Result<()> {
+	if versions.is_empty() {
+		return Ok(());
+	}
+
+	let mut doc = load(path)?;
+	let deps = deps_mut(&mut doc)?;
+	let mut changed = false;
+
+	for (key, version) in versions {
+		if deps.get(key).and_then(Item::as_str) != Some(version.as_str()) {
+			deps.insert(key.as_str(), value(version.as_str()));
+			changed = true;
+		}
+	}
+
+	if changed {
+		write(path, doc.to_string().into_bytes())?;
+	}
+
+	Ok(())
+}
+
 pub fn set_lang_values(path: &Path, values: &BTreeMap<String, Option<String>>) -> Result<()> {
 	let mut doc = load(path)?;
 	let lang = lang_mut(&mut doc)?;
