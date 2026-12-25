@@ -1,3 +1,7 @@
+# Release v0.1.3
+ - Revert v0.1.1 change - make CI more strict (do not permit failed macos-latest runner)
+ - Enhance `update` - update all dependencies & jpak using `jpak update`, update certain dependencies: `jpak update [groupId]:[artifactId]:[version?]`, and change what gets updated using `--no-self` or `--no-deps`
+
 # Release v0.1.2
 What's new:
  - Fix `native-image` not being found when using Oracle's GraalVM build for GitHub Runners

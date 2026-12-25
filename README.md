@@ -27,7 +27,7 @@ Hooray! Now you have your very first `jpak` project. Most of the project configu
  - test: runs the project's tests located in the test folder specified in `project.toml`
  - pak: packages binaries into archives or utilize an external program to generate release binaries
  - sync: syncs the current project with an IDE (depends on project language)
- - update: updates `jpak` itself to the latest GitHub release (`--check` for dry-run, `-y` skips the confirmation prompt)
+ - update: updates `jpak` itself and dependencies to the latest GitHub release
  - switch: generic command for opinionated switching (depends on the language selected by the user - i.e. for Java, allow JDK switching)
 
 # `jpak` Project Structure
