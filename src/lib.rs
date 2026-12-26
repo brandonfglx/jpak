@@ -31,9 +31,20 @@ pub fn run() -> anyhow::Result<()> {
 		Command::Clean {} => commands::clean::run(start),
 		Command::Deps {} => commands::deps::run(start),
 		Command::Doctor { fix } => commands::doctor::run(start, fix),
-		Command::Pak { kind, name, output } => {
-			commands::pak::run(start, commands::pak::PakOptions { kind, name, output })
-		}
+		Command::Pak {
+			kind,
+			name,
+			output,
+			args,
+		} => commands::pak::run(
+			start,
+			commands::pak::PakOptions {
+				kind,
+				name,
+				output,
+				args,
+			},
+		),
 		Command::Switch { attribute, value } => {
 			commands::switch::run(start, attribute.as_deref(), value.as_deref())
 		}

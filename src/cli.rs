@@ -163,6 +163,12 @@ pub enum Command {
 			help = "Output directory (templates such as {build}/package are supported); overrides [lang] pak-output."
 		)]
 		output: Option<String>,
+		#[arg(
+			last = true,
+			allow_hyphen_values = true,
+			help = "Arguments passed to the packaging command after --"
+		)]
+		args: Vec<String>,
 	},
 
 	#[command(

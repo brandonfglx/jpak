@@ -48,10 +48,28 @@ fn pak_flags_parse() {
 	]);
 
 	match cli.command {
-		CliCommand::Pak { kind, name, output } => {
+		CliCommand::Pak {
+			kind,
+			name,
+			output,
+			args,
+		} => {
 			assert_eq!(kind.as_deref(), Some("native-image"));
 			assert_eq!(name.as_deref(), Some("Foo"));
 			assert_eq!(output.as_deref(), Some("{build}/out"));
+			assert!(args.is_empty());
+		}
+		other => panic!("expected pak, got {other:?}"),
+	}
+}
+
+#[test]
+fn pak_args_after_dashes_parse() {
+	let cli = parse(&["jpak", "pak", "--type", "app-image", "--", "--sign", "-v"]);
+
+	match cli.command {
+		CliCommand::Pak { args, .. } => {
+			assert_eq!(args, ["--sign", "-v"]);
 		}
 		other => panic!("expected pak, got {other:?}"),
 	}

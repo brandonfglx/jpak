@@ -20,6 +20,7 @@ pub struct PakOptions {
 	pub kind: Option<String>,
 	pub name: Option<String>,
 	pub output: Option<String>,
+	pub args: Vec<String>,
 }
 
 pub fn run(start: &Path, options: PakOptions) -> Result<()> {
@@ -144,7 +145,8 @@ pub fn pak(project: &Project, options: &PakOptions) -> Result<()> {
 		vars.insert("native-image".to_string(), exe.display().to_string());
 		vars.insert("native_bin".to_string(), bin.display().to_string());
 
-		let argv = command::expand_argv(project, template, &vars, &sources)?;
+		let mut argv = command::expand_argv(project, template, &vars, &sources)?;
+		argv.extend(options.args.iter().cloned());
 		command::execute(project, &argv)?;
 
 		let produced = [bin.clone(), bin.with_extension("exe")]
@@ -182,7 +184,8 @@ pub fn pak(project: &Project, options: &PakOptions) -> Result<()> {
 		}
 	}
 
-	let argv = command::expand_argv(project, template, &vars, &sources)?;
+	let mut argv = command::expand_argv(project, template, &vars, &sources)?;
+	argv.extend(options.args.iter().cloned());
 	command::execute(project, &argv)?;
 
 	println!("Packaged '{}' at {}", name, output.display());
