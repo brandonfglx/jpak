@@ -70,7 +70,14 @@ pub enum Command {
 		about = "Build the project",
 		long_about = "Restores locked dependencies (or resolves and writes project.lock when it is stale), then compiles the project's sources with the language's build command."
 	)]
-	Build {},
+	Build {
+		#[arg(
+			last = true,
+			allow_hyphen_values = true,
+			help = "Arguments passed to the build command after --"
+		)]
+		args: Vec<String>,
+	},
 
 	#[command(
 		about = "Build and run the project",

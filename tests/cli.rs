@@ -76,6 +76,27 @@ fn pak_args_after_dashes_parse() {
 }
 
 #[test]
+fn build_args_after_dashes_parse() {
+	let cli = parse(&["jpak", "build", "--", "-Xcustom", "--flag=value"]);
+
+	match cli.command {
+		CliCommand::Build { args } => {
+			assert_eq!(args, ["-Xcustom", "--flag=value"]);
+		}
+		other => panic!("expected build, got {other:?}"),
+	}
+
+	let cli = parse(&["jpak", "build"]);
+
+	match cli.command {
+		CliCommand::Build { args } => {
+			assert!(args.is_empty());
+		}
+		other => panic!("expected build, got {other:?}"),
+	}
+}
+
+#[test]
 fn switch_attribute_is_optional() {
 	let cli = parse(&["jpak", "switch"]);
 	match cli.command {

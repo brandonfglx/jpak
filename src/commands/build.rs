@@ -20,10 +20,10 @@ pub struct Output {
 	pub artifacts: Vec<PathBuf>,
 }
 
-pub fn run(start: &Path) -> Result<()> {
+pub fn run(start: &Path, args: &[String]) -> Result<()> {
 	let project = Project::discover(start)?;
 	let mut resolver = Resolver::new(&project)?;
-	build(&project, &mut resolver)?;
+	build_with_args(&project, &mut resolver, args)?;
 	Ok(())
 }
 
@@ -41,6 +41,14 @@ pub fn resolve(project: &Project, resolver: &mut Resolver) -> Result<Resolution>
 }
 
 pub fn build(project: &Project, resolver: &mut Resolver) -> Result<Output> {
+	build_with_args(project, resolver, &[])
+}
+
+pub fn build_with_args(
+	project: &Project,
+	resolver: &mut Resolver,
+	args: &[String],
+) -> Result<Output> {
 	let lang = &project.config().lang;
 	let desc = command::descriptor(project)?;
 	let Some(template) = command::template(lang.build.as_deref(), desc.as_deref(), "build") else {
@@ -72,7 +80,8 @@ pub fn build(project: &Project, resolver: &mut Resolver) -> Result<Output> {
 		.with_context(|| format!("build: failed to create: {}", output.display()))?;
 
 	let vars = command::variables(project, &sources_file, &output, &classpath)?;
-	let argv = command::expand_argv(project, template, &vars, &sources)?;
+	let mut argv = command::expand_argv(project, template, &vars, &sources)?;
+	argv.extend(args.iter().cloned());
 
 	let fingerprint = fingerprint(project, &sources, &res.lockfile, &argv)?;
 	let fingerprint_path = project.build().join(FINGERPRINT_FILE);

@@ -23,7 +23,7 @@ pub fn run() -> anyhow::Result<()> {
 		Command::Init { loc, lang, force } => commands::init::run(&loc, lang, force),
 		Command::Add { name } => commands::add::run(start, &name),
 		Command::Rm { name } => commands::rm::run(start, &name),
-		Command::Build {} => commands::build::run(start),
+		Command::Build { args } => commands::build::run(start, &args),
 		Command::Run { args } => commands::run::run(start, &args),
 		Command::Test { args } => commands::test::run(start, &args),
 		Command::Sync { force } => commands::sync::run(start, force),
