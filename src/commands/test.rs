@@ -85,7 +85,8 @@ pub fn run(start: &Path, args: &[String]) -> Result<()> {
 
 		prepare_output(&project, &output, &built.dir)?;
 
-		let argv = command::expand_argv(&project, template, &vars, &sources)?;
+		let mut argv = command::expand_argv(&project, template, &vars, &sources)?;
+		argv.extend(args.iter().cloned());
 		command::execute(&project, &argv)?;
 	}
 

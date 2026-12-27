@@ -176,7 +176,8 @@ pub fn pak(project: &Project, options: &PakOptions) -> Result<()> {
 	vars.insert("pak_main_jar_name".to_string(), jar_name);
 
 	if let Some(template) = build_step {
-		let argv = command::expand_argv(project, template, &vars, &sources)?;
+		let mut argv = command::expand_argv(project, template, &vars, &sources)?;
+		argv.extend(options.args.iter().cloned());
 		command::execute(project, &argv)?;
 
 		if !jar.is_file() {

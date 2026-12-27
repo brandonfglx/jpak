@@ -18,7 +18,7 @@ fn write_script(path: &PathBuf, body: &str) {
 }
 
 #[test]
-fn pak_args_reach_packaging_command_only() {
+fn pak_args_reach_build_step_and_packaging_command() {
 	let root = temp_root("passthrough");
 	let project_root = root.join("project");
 	let cache_root = root.join("cache");
@@ -58,8 +58,10 @@ fn pak_args_reach_packaging_command_only() {
 	assert_eq!(&pak_lines[1..], &["--sign", "--flag=value"]);
 
 	let build_args = fs::read_to_string(project_root.join("build/pak-build-args.txt")).unwrap();
-	assert_eq!(build_args.lines().count(), 1, "{build_args}");
-	assert!(!build_args.contains("--sign"), "{build_args}");
+	let build_lines: Vec<&str> = build_args.lines().collect();
+	assert_eq!(build_lines.len(), 3, "{build_args}");
+	assert!(build_lines[0].ends_with(".jar"), "{build_args}");
+	assert_eq!(&build_lines[1..], &["--sign", "--flag=value"]);
 
 	let _ = fs::remove_dir_all(&root);
 }

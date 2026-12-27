@@ -100,7 +100,7 @@ pub enum Command {
 		#[arg(
 			last = true,
 			allow_hyphen_values = true,
-			help = "Arguments passed to the test runner after --"
+			help = "Arguments passed to the test-build and test commands after --"
 		)]
 		args: Vec<String>,
 	},
@@ -173,7 +173,7 @@ pub enum Command {
 		#[arg(
 			last = true,
 			allow_hyphen_values = true,
-			help = "Arguments passed to the packaging command after --"
+			help = "Arguments passed to the pak-build and packaging commands after --"
 		)]
 		args: Vec<String>,
 	},
