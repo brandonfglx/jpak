@@ -1,3 +1,6 @@
+# Release v0.1.4
+ - Add option to pass in additional arguments to underlying commands (build, pak, run, test)
+
 # Release v0.1.3
  - Revert v0.1.1 change - make CI more strict (do not permit failed macos-latest runner)
  - Enhance `update` - update all dependencies & jpak using `jpak update`, update certain dependencies: `jpak update [groupId]:[artifactId]:[version?]`, and change what gets updated using `--no-self` or `--no-deps`
